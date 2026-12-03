@@ -1,63 +1,91 @@
-name: Build Windows installer
+name: Build
 
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  linux:
+    name: Linux (compilation + tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-svg-dev libgl-dev ninja-build
+      - name: Configuration
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Compilation
+        run: cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Windows (installeur)
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+
+      - name: Installer Qt
+        uses: jurplel/install-qt-action@v4
         with:
-          node-version: 20
-      - name: Install dependencies
-        run: npm install
-      - name: Install Pillow
-        run: python -m pip install Pillow
-      - name: Regenerate application icons
-        shell: bash
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      - name: Environnement MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Compilation
         run: |
-          python - <<'PYTHON'
-          from pathlib import Path
-          from PIL import Image, ImageDraw
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
 
-          root = Path.cwd()
-          build = root / "build"
-          assets = root / "src" / "assets"
-          build.mkdir(parents=True, exist_ok=True)
-          assets.mkdir(parents=True, exist_ok=True)
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
 
-          image = Image.new("RGBA", (256, 256), (20, 32, 25, 255))
-          draw = ImageDraw.Draw(image)
-          draw.rounded_rectangle((10, 10, 246, 246), radius=54, fill=(20, 32, 25, 255))
-          draw.line([(57, 194), (57, 64), (128, 145), (199, 64), (199, 194)],
-                    fill=(199, 237, 112, 255), width=25, joint="curve")
-          image.save(assets / "multitonic.png", format="PNG", optimize=True)
+      - name: Assemblage (Qt + FFmpeg)
+        shell: pwsh
+        run: |
+          $dist = "dist/Multitonic"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item build/Multitonic.exe $dist/
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist/Multitonic.exe"
+          # FFmpeg (build GPL : x264, x265, SVT-AV1, VP9…) livré à côté de l'exécutable.
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl
+          $bin = Get-ChildItem ffmpeg-dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $bin.FullName, (Join-Path $bin.DirectoryName "ffprobe.exe") $dist/
+          Copy-Item (Get-ChildItem ffmpeg-dl -Recurse -Filter LICENSE.txt | Select-Object -First 1).FullName "$dist/FFMPEG-LICENSE.txt"
+          Compress-Archive -Path "$dist/*" -DestinationPath dist/Multitonic-portable.zip
 
-          sizes = [(16, 16), (24, 24), (32, 32), (48, 48),
-                   (64, 64), (128, 128), (256, 256)]
-          for destination in (build / "icon.ico", assets / "multitonic.ico"):
-              image.save(destination, format="ICO", sizes=sizes)
-          PYTHON
-      - name: Build NSIS installer
-        run: npx electron-builder --win --publish never
-      - name: Upload installer artifact
+      - name: Installeur (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging/windows/multitonic.iss
+
+      - name: Publier les artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: Multitonic-Setup.exe
-          path: dist/Multitonic-Setup.exe
+          name: Multitonic-Windows
+          path: |
+            dist/Multitonic-Setup.exe
+            dist/Multitonic-portable.zip
           if-no-files-found: error
-      - name: Create GitHub Release
+
+      - name: Release GitHub
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Multitonic-Setup.exe
+          files: |
+            dist/Multitonic-Setup.exe
+            dist/Multitonic-portable.zip

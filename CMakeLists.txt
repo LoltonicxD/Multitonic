@@ -1,0 +1,86 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(Multitonic
+    VERSION 0.1.0
+    DESCRIPTION "Multitonic — la boîte à outils multimédia"
+    LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+include(GNUInstallDirs)
+
+option(MULTITONIC_BUILD_TESTS "Compiler les tests unitaires" ON)
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg Concurrent)
+
+# ---------------------------------------------------------------------------
+# Bibliothèque « cœur » : toute l'application sauf main(), pour pouvoir la tester
+# ---------------------------------------------------------------------------
+add_library(multitonic_core STATIC
+    src/core/AppEvents.cpp
+    src/core/Tool.h
+    src/core/FFmpeg.cpp
+    src/core/Icons.cpp
+    src/core/MediaInfo.cpp
+    src/core/ProcessPool.cpp
+    src/core/Theme.cpp
+    src/core/ToolRegistry.cpp
+    src/app/HomePage.cpp
+    src/app/MainWindow.cpp
+    src/app/SettingsPage.cpp
+    src/tools/library/LibraryFilterModel.cpp
+    src/tools/library/LibraryPage.cpp
+    src/tools/library/LibraryTool.cpp
+    src/tools/library/VideoCardDelegate.cpp
+    src/tools/library/VideoLibraryModel.cpp
+    src/tools/converter/ConversionRunner.cpp
+    src/tools/converter/ConversionSettings.cpp
+    src/tools/converter/ConverterPage.cpp
+    src/tools/converter/ConverterTool.cpp
+    resources/resources.qrc
+)
+target_include_directories(multitonic_core PUBLIC src)
+target_compile_definitions(multitonic_core PUBLIC
+    MULTITONIC_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+    # Sources en UTF-8 (textes de l'interface en français).
+    target_compile_options(multitonic_core PUBLIC /utf-8 /W3)
+endif()
+target_link_libraries(multitonic_core PUBLIC
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Concurrent)
+
+# ---------------------------------------------------------------------------
+# Exécutable
+# ---------------------------------------------------------------------------
+set(APP_SOURCES src/main.cpp)
+if(WIN32)
+    list(APPEND APP_SOURCES resources/windows/multitonic.rc)
+endif()
+
+qt_add_executable(Multitonic WIN32 MACOSX_BUNDLE ${APP_SOURCES})
+target_link_libraries(Multitonic PRIVATE multitonic_core)
+# Les ressources Qt vivent dans la bibliothèque statique : main.cpp appelle Q_INIT_RESOURCE.
+set_target_properties(Multitonic PROPERTIES
+    OUTPUT_NAME Multitonic
+    MACOSX_BUNDLE_GUI_IDENTIFIER fr.multitonic.app
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+
+install(TARGETS Multitonic
+    BUNDLE DESTINATION .
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(MULTITONIC_BUILD_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    enable_testing()
+    qt_add_executable(tst_core tests/tst_core.cpp)
+    target_link_libraries(tst_core PRIVATE multitonic_core Qt6::Test)
+    add_test(NAME tst_core COMMAND tst_core)
+    set_tests_properties(tst_core PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

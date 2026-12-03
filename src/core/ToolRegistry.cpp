@@ -1,0 +1,37 @@
+#include "core/ToolRegistry.h"
+
+#include "tools/converter/ConverterTool.h"
+#include "tools/library/LibraryTool.h"
+
+namespace mt {
+
+ToolRegistry &ToolRegistry::instance()
+{
+    static ToolRegistry registry;
+    return registry;
+}
+
+void ToolRegistry::registerBuiltinTools()
+{
+    auto &r = instance();
+    if (!r.m_tools.empty())
+        return;
+    r.add(std::make_unique<LibraryTool>());
+    r.add(std::make_unique<ConverterTool>());
+    // ➜ Les prochains outils s'ajoutent ici.
+}
+
+void ToolRegistry::add(std::unique_ptr<Tool> tool)
+{
+    m_tools.push_back(std::move(tool));
+}
+
+Tool *ToolRegistry::find(const QString &id) const
+{
+    for (const auto &t : m_tools)
+        if (t->id() == id)
+            return t.get();
+    return nullptr;
+}
+
+} // namespace mt
