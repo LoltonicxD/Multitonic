@@ -91,7 +91,7 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     texts->setSpacing(6);
     auto *title = ui::label(QStringLiteral("Multitonic"), "HeroTitle");
     title->setStyleSheet(QStringLiteral("background: transparent;"));
-    auto *tagline = ui::label(tr("Votre boîte à outils multimédia : rangez, analysez et convertissez "
+    auto *tagline = ui::label(tr("Votre boîte à outils multimédia : rangez, convertissez et montez "
                                  "vos vidéos, au même endroit."), "HeroTagline");
     tagline->setWordWrap(true);
     tagline->setStyleSheet(QStringLiteral("background: transparent;"));

@@ -102,6 +102,8 @@ void ConversionRunner::start(const QStringList &ffmpegArgs, double durationSecon
         QFile::remove(m_output);
         emit finished(false, err);
     });
+    if (!m_workingDirectory.isEmpty())
+        m_process->setWorkingDirectory(m_workingDirectory);
     m_process->start(program, args);
 }
 

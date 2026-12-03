@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -41,6 +41,22 @@ add_library(multitonic_core STATIC
     src/tools/converter/ConversionSettings.cpp
     src/tools/converter/ConverterPage.cpp
     src/tools/converter/ConverterTool.cpp
+    src/tools/editor/AudioPlayer.cpp
+    src/tools/editor/ColorGrade.cpp
+    src/tools/editor/ColorLut.cpp
+    src/tools/editor/ColorPanel.cpp
+    src/tools/editor/ColorWidgets.cpp
+    src/tools/editor/EditProject.cpp
+    src/tools/editor/EditorPage.cpp
+    src/tools/editor/EditorTool.cpp
+    src/tools/editor/ExportDialog.cpp
+    src/tools/editor/InspectorPanels.cpp
+    src/tools/editor/MediaPool.cpp
+    src/tools/editor/PreviewEngine.cpp
+    src/tools/editor/PreviewWidget.cpp
+    src/tools/editor/RenderGraph.cpp
+    src/tools/editor/TextRenderer.cpp
+    src/tools/editor/TimelineWidget.cpp
     resources/resources.qrc
 )
 target_include_directories(multitonic_core PUBLIC src)
@@ -52,6 +68,16 @@ if(MSVC)
 endif()
 target_link_libraries(multitonic_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::Network)
+
+# Son de l'aperçu du montage : Qt Multimedia (facultatif, l'aperçu est muet sans).
+find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia)
+    target_link_libraries(multitonic_core PUBLIC Qt6::Multimedia)
+    target_compile_definitions(multitonic_core PUBLIC MULTITONIC_HAS_AUDIO)
+    message(STATUS "Qt Multimedia trouvé : aperçu sonore activé")
+else()
+    message(STATUS "Qt Multimedia absent : l'aperçu du montage sera muet")
+endif()
 
 # ---------------------------------------------------------------------------
 # Exécutable
@@ -86,4 +112,9 @@ if(MULTITONIC_BUILD_TESTS)
     target_link_libraries(tst_core PRIVATE multitonic_core Qt6::Test)
     add_test(NAME tst_core COMMAND tst_core)
     set_tests_properties(tst_core PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    qt_add_executable(tst_editor tests/tst_editor.cpp)
+    target_link_libraries(tst_editor PRIVATE multitonic_core Qt6::Test)
+    add_test(NAME tst_editor COMMAND tst_editor)
+    set_tests_properties(tst_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()

@@ -2,6 +2,28 @@
 <RCC version="1.0">
   <qresource prefix="/">
     <file>logo/multitonic.svg</file>
+    <file>icons/scissors.svg</file>
+    <file>icons/type.svg</file>
+    <file>icons/music.svg</file>
+    <file>icons/undo.svg</file>
+    <file>icons/redo.svg</file>
+    <file>icons/pause.svg</file>
+    <file>icons/palette.svg</file>
+    <file>icons/volume.svg</file>
+    <file>icons/volume-x.svg</file>
+    <file>icons/save.svg</file>
+    <file>icons/download.svg</file>
+    <file>icons/copy.svg</file>
+    <file>icons/zoom-in.svg</file>
+    <file>icons/zoom-out.svg</file>
+    <file>icons/clapperboard.svg</file>
+    <file>icons/skip-back.svg</file>
+    <file>icons/skip-forward.svg</file>
+    <file>icons/sliders.svg</file>
+    <file>icons/blend.svg</file>
+    <file>icons/file-plus.svg</file>
+    <file>icons/compare.svg</file>
+    <file>icons/image.svg</file>
     <file>icons/alert.svg</file>
     <file>icons/arrow-right.svg</file>
     <file>icons/check.svg</file>
