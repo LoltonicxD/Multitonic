@@ -2,8 +2,14 @@
 
 #include "core/AppEvents.h"
 #include "core/FFmpeg.h"
+#include "core/Format.h"
+#include "core/Updater.h"
 #include "core/Ui.h"
 
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -11,6 +17,7 @@
 #include <QGroupBox>
 #include <QLineEdit>
 #include <QProcess>
+#include <QProgressBar>
 #include <QScrollArea>
 #include <QSettings>
 #include <QStandardPaths>
@@ -32,7 +39,10 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     v->setContentsMargins(28, 24, 28, 24);
     v->setSpacing(14);
     v->addLayout(ui::pageHeader(QStringLiteral("settings"), theme::textMuted, tr("Paramètres"),
-                                tr("Configurez FFmpeg et l'emplacement de votre dépôt de vidéos.")));
+                                tr("Apparence, mises à jour, FFmpeg et emplacement de votre dépôt de vidéos.")));
+
+    v->addWidget(buildAppearance());
+    v->addWidget(buildUpdates());
 
     // ----- FFmpeg -----
     auto *ff = new QGroupBox(tr("FFMPEG"));
@@ -139,6 +149,189 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
         QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     });
     refresh();
+}
+
+QGroupBox *SettingsPage::buildAppearance()
+{
+    const theme::Appearance a = theme::current();
+    auto *box = new QGroupBox(tr("APPARENCE"));
+    auto *form = new QFormLayout(box);
+    form->setHorizontalSpacing(18);
+    form->setVerticalSpacing(12);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+    m_mode = new QComboBox;
+    m_mode->addItem(tr("Sombre"), int(theme::Mode::Dark));
+    m_mode->addItem(tr("Clair"), int(theme::Mode::Light));
+    m_mode->addItem(tr("Comme le système"), int(theme::Mode::System));
+    m_mode->setCurrentIndex(m_mode->findData(int(a.mode)));
+    m_mode->setMaximumWidth(260);
+    form->addRow(tr("Thème"), m_mode);
+
+    // Pastilles de couleur : chaque préréglage est un dégradé à deux teintes.
+    auto *swatches = new QWidget;
+    auto *sh = new QHBoxLayout(swatches);
+    sh->setContentsMargins(0, 0, 0, 0);
+    sh->setSpacing(10);
+    m_accents = new QButtonGroup(this);
+    m_accents->setExclusive(true);
+    int i = 0;
+    for (const theme::AccentPreset &p : theme::accentPresets()) {
+        auto *b = new QPushButton;
+        b->setCheckable(true);
+        b->setFixedSize(34, 34);
+        b->setToolTip(p.label);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setProperty("accentId", p.id);
+        b->setStyleSheet(QStringLiteral(
+            "QPushButton { border-radius: 17px; border: 3px solid transparent;"
+            " background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 %1, stop:1 %2); }"
+            "QPushButton:hover { border-color: %3; }"
+            "QPushButton:checked { border-color: %4; }")
+                             .arg(p.primary.name(), p.secondary.name(), theme::border.name(), theme::text.name()));
+        b->setChecked(p.id == a.accent);
+        m_accents->addButton(b, i++);
+        sh->addWidget(b);
+    }
+    sh->addStretch();
+    form->addRow(tr("Couleur d'accent"), swatches);
+
+    m_textSize = new QComboBox;
+    m_textSize->addItem(tr("Petite"), int(theme::TextSize::Small));
+    m_textSize->addItem(tr("Normale"), int(theme::TextSize::Normal));
+    m_textSize->addItem(tr("Grande"), int(theme::TextSize::Large));
+    m_textSize->setCurrentIndex(m_textSize->findData(int(a.textSize)));
+    m_textSize->setMaximumWidth(260);
+    form->addRow(tr("Taille du texte"), m_textSize);
+
+    m_compact = new QCheckBox(tr("Interface compacte (marges réduites)"));
+    m_compact->setChecked(a.compact);
+    m_hover = new QCheckBox(tr("Effets de survol sur les cartes"));
+    m_hover->setChecked(a.animations);
+    form->addRow(QString(), m_compact);
+    form->addRow(QString(), m_hover);
+
+    connect(m_mode, &QComboBox::currentIndexChanged, this, &SettingsPage::appearanceEdited);
+    connect(m_textSize, &QComboBox::currentIndexChanged, this, &SettingsPage::appearanceEdited);
+    connect(m_accents, &QButtonGroup::idClicked, this, &SettingsPage::appearanceEdited);
+    connect(m_compact, &QCheckBox::toggled, this, &SettingsPage::appearanceEdited);
+    connect(m_hover, &QCheckBox::toggled, this, &SettingsPage::appearanceEdited);
+    return box;
+}
+
+void SettingsPage::appearanceEdited()
+{
+    theme::Appearance a;
+    a.mode = theme::Mode(m_mode->currentData().toInt());
+    if (QAbstractButton *b = m_accents->checkedButton())
+        a.accent = b->property("accentId").toString();
+    a.textSize = theme::TextSize(m_textSize->currentData().toInt());
+    a.compact = m_compact->isChecked();
+    a.animations = m_hover->isChecked();
+    if (a == theme::current())
+        return;
+    a.save();
+    // La fenêtre est reconstruite (en différé) pour que tout prenne les nouvelles couleurs.
+    emit AppEvents::instance()->appearanceChanged();
+}
+
+QGroupBox *SettingsPage::buildUpdates()
+{
+    auto *box = new QGroupBox(tr("MISES À JOUR"));
+    auto *v = new QVBoxLayout(box);
+    v->setSpacing(10);
+
+    auto *row = new QHBoxLayout;
+    m_updateStatus = new QLabel;
+    m_updateStatus->setWordWrap(true);
+    row->addWidget(m_updateStatus, 1);
+    m_checkButton = ui::button(tr("Rechercher une mise à jour"), QStringLiteral("refresh"));
+    m_installButton = ui::button(QString(), QStringLiteral("upload"), true);
+    row->addWidget(m_checkButton);
+    row->addWidget(m_installButton);
+    v->addLayout(row);
+
+    m_downloadBar = new QProgressBar;
+    m_downloadBar->setMinimumHeight(20);
+    m_downloadBar->hide();
+    v->addWidget(m_downloadBar);
+
+    m_updateNotes = new QLabel;
+    m_updateNotes->setObjectName(QStringLiteral("Muted"));
+    m_updateNotes->setTextFormat(Qt::MarkdownText);
+    m_updateNotes->setWordWrap(true);
+    m_updateNotes->setOpenExternalLinks(true);
+    m_updateNotes->hide();
+    v->addWidget(m_updateNotes);
+
+    m_autoCheck = new QCheckBox(tr("Vérifier automatiquement au démarrage"));
+    m_autoCheck->setChecked(Updater::instance()->autoCheck());
+    v->addWidget(m_autoCheck);
+
+    Updater *up = Updater::instance();
+    connect(m_autoCheck, &QCheckBox::toggled, up, &Updater::setAutoCheck);
+    connect(m_checkButton, &QPushButton::clicked, up, [up] { up->check(false); });
+    connect(m_installButton, &QPushButton::clicked, this, [this, up] {
+        if (up->isDownloading()) {
+            up->cancelDownload();
+            return;
+        }
+        up->downloadAndInstall();
+        refreshUpdateState();
+    });
+    connect(up, &Updater::checkStarted, this, &SettingsPage::refreshUpdateState);
+    connect(up, &Updater::checkFinished, this, [this](bool, const QString &error, bool) {
+        refreshUpdateState();
+        if (!error.isEmpty())
+            ui::setPillState(m_updateStatus, "warn", error);
+    });
+    connect(up, &Updater::downloadProgress, this, [this](qint64 received, qint64 total) {
+        m_downloadBar->show();
+        m_downloadBar->setRange(0, total > 0 ? 1000 : 0);
+        if (total > 0)
+            m_downloadBar->setValue(int(received * 1000 / total));
+        m_downloadBar->setFormat(tr("Téléchargement… %1 / %2").arg(fmt::size(received), fmt::size(total)));
+    });
+    connect(up, &Updater::downloadFinished, this, [this](bool ok, const QString &error) {
+        m_downloadBar->hide();
+        refreshUpdateState();
+        if (!ok)
+            ui::setPillState(m_updateStatus, "error", error);
+        else if (Updater::instance()->canInstallAutomatically())
+            ui::setPillState(m_updateStatus, "ok", tr("Installation en cours, Multitonic va redémarrer…"));
+    });
+    refreshUpdateState();
+    return box;
+}
+
+void SettingsPage::refreshUpdateState()
+{
+    Updater *up = Updater::instance();
+    const Updater::Release r = up->latest();
+    m_checkButton->setEnabled(!up->isChecking() && !up->isDownloading());
+    if (up->isChecking()) {
+        ui::setPillState(m_updateStatus, "warn", tr("Recherche en cours…"));
+    } else if (up->updateAvailable()) {
+        ui::setPillState(m_updateStatus, "ok",
+                         tr("●  Version %1 disponible (vous avez la %2)").arg(r.version, Updater::currentVersion()));
+    } else if (!r.version.isEmpty()) {
+        ui::setPillState(m_updateStatus, "ok", tr("✓  Multitonic est à jour (version %1)").arg(Updater::currentVersion()));
+    } else {
+        const QDateTime last = QSettings().value("updates/lastCheck").toDateTime();
+        ui::setPillState(m_updateStatus, "warn",
+                         tr("Version %1").arg(Updater::currentVersion())
+                             + (last.isValid() ? tr(" · dernière vérification : %1").arg(QLocale().toString(last, QLocale::ShortFormat))
+                                               : QString()));
+    }
+    m_installButton->setVisible(up->updateAvailable());
+    if (up->isDownloading())
+        m_installButton->setText(tr("Annuler"));
+    else if (up->canInstallAutomatically())
+        m_installButton->setText(tr("Mettre à jour vers %1").arg(r.version));
+    else
+        m_installButton->setText(tr("Télécharger la version %1").arg(r.version));
+    m_updateNotes->setVisible(up->updateAvailable() && !r.notes.isEmpty());
+    m_updateNotes->setText(tr("**Nouveautés de la version %1**\n\n%2").arg(r.version, r.notes));
 }
 
 void SettingsPage::applyFfmpegDirectory(const QString &dir)

@@ -3,7 +3,7 @@
 ; Attend l'application déployée dans dist\Multitonic (exe + DLL Qt + ffmpeg).
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -25,6 +25,8 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+UsePreviousAppDir=yes
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -42,3 +44,5 @@ Name: "{autodesktop}\Multitonic"; Filename: "{app}\Multitonic.exe"; Tasks: deskt
 
 [Run]
 Filename: "{app}\Multitonic.exe"; Description: "{cm:LaunchProgram,Multitonic}"; Flags: nowait postinstall skipifsilent
+; Après une mise à jour silencieuse lancée depuis l'application, on la relance.
+Filename: "{app}\Multitonic.exe"; Flags: nowait skipifnotsilent

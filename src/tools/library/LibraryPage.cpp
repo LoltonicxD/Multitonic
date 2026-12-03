@@ -461,8 +461,13 @@ void LibraryPage::updateDetails()
         m_infoForm->removeRow(0);
     auto add = [this](const QString &label, const QString &value, const QColor &color = theme::text) {
         auto *l = ui::label(label, "Muted");
-        auto *val = new QLabel(value.isEmpty() ? QStringLiteral("—") : value);
+        // Espaces insécables de largeur nulle : les longs chemins peuvent passer à la ligne.
+        QString shown = value.isEmpty() ? QStringLiteral("—") : value;
+        for (const QChar sep : {QChar('/'), QChar('\\'), QChar('_')})
+            shown.replace(sep, QString(sep) + QChar(0x200B));
+        auto *val = new QLabel(shown);
         val->setWordWrap(true);
+        val->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         val->setTextInteractionFlags(Qt::TextSelectableByMouse);
         val->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
         m_infoForm->addRow(l, val);
