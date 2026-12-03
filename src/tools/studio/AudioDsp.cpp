@@ -1,5 +1,6 @@
 #include "tools/studio/AudioDsp.h"
 
+#include <QtMath>
 #include <QUuid>
 
 #include <algorithm>

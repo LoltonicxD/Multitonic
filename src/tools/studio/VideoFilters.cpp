@@ -2,6 +2,7 @@
 
 #include "tools/editor/ColorLut.h"
 
+#include <QtMath>
 #include <QFileInfo>
 #include <QHash>
 #include <QMutex>

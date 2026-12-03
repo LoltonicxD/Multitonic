@@ -15,6 +15,7 @@
 #include "tools/studio/StudioSettings.h"
 #include "tools/studio/VideoFilters.h"
 
+#include <QtMath>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>

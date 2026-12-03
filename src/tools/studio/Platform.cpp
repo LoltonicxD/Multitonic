@@ -16,10 +16,10 @@
 #include <dwmapi.h>
 #include <dxgi.h>
 #include <initguid.h>
+#include <mmdeviceapi.h>      // inclut propsys.h (DEFINE_PROPERTYKEY) : doit précéder les clés ci-dessous
 #include <audioclient.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <ksmedia.h>
-#include <mmdeviceapi.h>
 #include <mmreg.h>
 #endif
 
