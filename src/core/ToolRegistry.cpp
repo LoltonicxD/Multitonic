@@ -1,6 +1,7 @@
 #include "core/ToolRegistry.h"
 
 #include "tools/converter/ConverterTool.h"
+#include "tools/editor/EditorTool.h"
 #include "tools/library/LibraryTool.h"
 
 namespace mt {
@@ -18,6 +19,7 @@ void ToolRegistry::registerBuiltinTools()
         return;
     r.add(std::make_unique<LibraryTool>());
     r.add(std::make_unique<ConverterTool>());
+    r.add(std::make_unique<EditorTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 

@@ -580,6 +580,15 @@ void LibraryPage::showContextMenu(const QPoint &pos)
     menu.addAction(icons::icon("convert", theme::accentAlt),
                    n > 1 ? tr("Convertir %1 vidéos…").arg(n) : tr("Convertir…"), this,
                    &LibraryPage::convertSelected);
+    menu.addAction(icons::icon("clapperboard", QColor(0xF4, 0x72, 0xB6)),
+                   n > 1 ? tr("Monter ces %1 vidéos").arg(n) : tr("Monter dans l'éditeur"), this, [this] {
+                       QStringList files;
+                       for (int r : selectedSourceRows())
+                           if (!m_model->item(r).missing)
+                               files << m_model->item(r).path;
+                       if (!files.isEmpty())
+                           emit AppEvents::instance()->openToolRequested(QStringLiteral("editor"), files);
+                   });
     menu.addAction(icons::icon("star", theme::warning), tr("Favori"), this, &LibraryPage::toggleFavorite);
     menu.addSeparator();
     menu.addAction(icons::icon("trash", theme::danger), tr("Retirer du dépôt"), this,

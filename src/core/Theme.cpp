@@ -237,6 +237,30 @@ QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
 QScrollBar::handle:horizontal { background: @border; border-radius: 4px; min-width: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; border: none; width: 0; height: 0; }
 
+/* ---------- Curseurs & onglets ---------- */
+QSlider::groove:horizontal { height: 4px; background: @border; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
+QSlider[bipolar="true"]::sub-page:horizontal { background: @border; }
+QSlider::handle:horizontal { background: @text; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
+QSlider::handle:horizontal:hover { background: @accentLight; }
+QSlider::handle:horizontal:disabled { background: @border; }
+QTabWidget::pane { border: none; top: -1px; }
+QTabBar::tab { background: transparent; color: @muted; padding: 8px 14px; border: none; border-bottom: 2px solid transparent; font-weight: 600; }
+QTabBar::tab:selected { color: @text; border-bottom: 2px solid @accent; }
+QTabBar::tab:hover { color: @text; }
+QListWidget { background: transparent; border: none; }
+QListWidget::item { border-radius: 8px; padding: 4px; color: @text; }
+QListWidget::item:selected { background: rgba(@accentRgb,0.28); }
+QListWidget::item:hover { background: @raised; }
+QToolButton { background: transparent; border: none; border-radius: 7px; padding: 5px; color: @text; }
+QToolButton:hover { background: @raised; }
+QToolButton:checked { background: rgba(@accentRgb,0.30); }
+QToolButton:disabled { color: @disabled; }
+#EditorPanel { background: @surface; border: 1px solid @border; border-radius: 12px; }
+#FilterTile { background: transparent; border: 2px solid transparent; border-radius: 8px; padding: 2px; color: @text; font-size: 8pt; }
+#FilterTile:hover { border-color: @border; }
+#FilterTile:checked { border-color: @accent; background: rgba(@accentRgb,0.18); }
+#Timecode { font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace; font-size: 10pt; color: @text; }
 QSplitter::handle { background: transparent; }
 QMenu { background: @raised; border: 1px solid @border; border-radius: 8px; padding: 4px; }
 QMenu::item { padding: 6px 18px 6px 10px; border-radius: 6px; }

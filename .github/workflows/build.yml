@@ -19,7 +19,7 @@ jobs:
       - name: Dépendances
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-svg-dev libgl-dev ninja-build
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-svg-dev qt6-multimedia-dev libgl-dev ninja-build ffmpeg
       - name: Configuration
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compilation
@@ -38,6 +38,7 @@ jobs:
         with:
           version: '6.8.3'
           arch: 'win64_msvc2022_64'
+          modules: 'qtmultimedia'
           cache: true
 
       - name: Environnement MSVC
