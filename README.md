@@ -39,7 +39,19 @@ Conversion par lots, avec suivi de progression, vitesse et temps restant.
 - Avertissements de compatibilité (ex. WebM ⇒ VP9/AV1 + Opus) et **aperçu de la commande FFmpeg** exacte.
 - Les encodeurs absents de votre FFmpeg sont grisés automatiquement.
 
+- **Taille cible** : visez une taille de fichier (ex. 25 Mo pour Discord ou un e-mail), le débit est calculé selon la durée.
+- Les derniers réglages sont mémorisés, les fichiers convertis peuvent être ajoutés automatiquement au dépôt.
+
 ![Convertisseur](docs/screenshots/convertisseur.png)
+
+### ⚙️ Paramètres
+- **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
+  Les changements s'appliquent immédiatement.
+- **Mises à jour** : bouton « Rechercher une mise à jour ». Sous Windows, « Mettre à jour » télécharge le nouvel
+  installeur, l'installe et relance Multitonic. Vérification automatique au démarrage (désactivable).
+- **FFmpeg** et dossier du dépôt.
+
+![Thème clair](docs/screenshots/theme-clair.png)
 
 ## Installation (Windows)
 
@@ -49,11 +61,19 @@ L'artefact **Multitonic-Windows** contient :
 - `Multitonic-Setup.exe` : installeur (choix du dossier, raccourcis Bureau et menu Démarrer) ;
 - `Multitonic-portable.zip` : version portable, sans installation.
 
-FFmpeg est inclus dans les deux. Pousser une étiquette `v*` (ex. `v0.1.0`) publie aussi une *release* GitHub.
+FFmpeg est inclus dans les deux.
+
+### Publier une nouvelle version
+
+1. Augmentez `VERSION` dans `CMakeLists.txt` (ex. `0.2.0` → `0.3.0`).
+2. Fusionnez sur `main`.
+
+Le workflow publie alors automatiquement une **Release** `v0.3.0` avec l'installeur. C'est elle que le bouton
+« Mettre à jour » de l'application détecte. (Pousser une étiquette `v*` à la main fonctionne aussi.)
 
 ## Compiler soi-même
 
-Prérequis : **CMake ≥ 3.21**, un compilateur **C++17**, **Qt ≥ 6.4** (modules Widgets, Svg, Concurrent),
+Prérequis : **CMake ≥ 3.21**, un compilateur **C++17**, **Qt ≥ 6.4** (modules Widgets, Svg, Concurrent, Network),
 et **FFmpeg** (`ffmpeg` + `ffprobe`) à l'exécution.
 
 ```bash
@@ -77,7 +97,7 @@ choisi dans **Paramètres**.
 src/
 ├── main.cpp                 point d'entrée
 ├── app/                     fenêtre principale, accueil, paramètres
-├── core/                    socle commun : thème, icônes, FFmpeg, ffprobe, registre d'outils
+├── core/                    socle commun : thème, icônes, FFmpeg, mises à jour, registre d'outils
 └── tools/
     ├── library/             dépôt de vidéos (modèle, filtres, cartes, page)
     └── converter/           convertisseur (réglages → arguments ffmpeg, file d'attente)

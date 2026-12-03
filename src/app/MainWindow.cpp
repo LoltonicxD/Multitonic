@@ -4,6 +4,7 @@
 #include "app/SettingsPage.h"
 #include "core/AppEvents.h"
 #include "core/ToolRegistry.h"
+#include "core/Updater.h"
 #include "core/Ui.h"
 
 #include <QButtonGroup>
@@ -65,6 +66,28 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
             statusBar()->hide();
     });
     connect(AppEvents::instance(), &AppEvents::ffmpegConfigurationChanged, m_home, &HomePage::refreshStatus);
+    connect(AppEvents::instance(), &AppEvents::filesSentToTool, this,
+            [this](const QString &id, const QStringList &files) {
+                if (ToolPage *page = m_toolPages.value(id); page && !files.isEmpty())
+                    page->openFiles(files);
+            });
+
+    // Une mise à jour disponible est signalée sur le bouton Paramètres et dans la barre d'état.
+    auto markUpdate = [this] {
+        const bool available = Updater::instance()->updateAvailable();
+        m_settingsButton->setText(QStringLiteral(" ") + tr("Paramètres") + (available ? QStringLiteral("  ●") : QString()));
+        m_settingsButton->setToolTip(available ? tr("Mise à jour %1 disponible").arg(Updater::instance()->latest().version)
+                                               : QString());
+    };
+    markUpdate();
+    connect(Updater::instance(), &Updater::checkFinished, this,
+            [this, markUpdate](bool available, const QString &, bool) {
+                markUpdate();
+                if (available)
+                    emit AppEvents::instance()->statusMessage(
+                        tr("Multitonic %1 est disponible : rendez-vous dans Paramètres pour mettre à jour.")
+                            .arg(Updater::instance()->latest().version));
+            });
 
     QSettings st;
     if (!restoreGeometry(st.value("window/geometry").toByteArray())) {
@@ -103,7 +126,8 @@ QWidget *MainWindow::buildSidebar()
     for (const auto &tool : ToolRegistry::instance().tools())
         v->addWidget(addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id())));
     v->addStretch();
-    v->addWidget(addNavButton(tr("Paramètres"), QStringLiteral("settings"), m_pages->indexOf(m_settings)));
+    m_settingsButton = addNavButton(tr("Paramètres"), QStringLiteral("settings"), m_pages->indexOf(m_settings));
+    v->addWidget(m_settingsButton);
     v->addSpacing(8);
     auto *version = ui::label(tr("Version %1").arg(QStringLiteral(MULTITONIC_VERSION)), "SidebarVersion");
     version->setContentsMargins(12, 0, 0, 0);
@@ -116,7 +140,7 @@ QToolButton *MainWindow::addNavButton(const QString &text, const QString &icon, 
     auto *b = new QToolButton;
     b->setObjectName(QStringLiteral("NavButton"));
     b->setText(QStringLiteral(" ") + text);
-    b->setIcon(icons::stateful(icon, theme::textMuted, Qt::white));
+    b->setIcon(icons::stateful(icon, theme::textMuted, theme::onAccent));
     b->setIconSize(QSize(18, 18));
     b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     b->setCheckable(true);
@@ -159,9 +183,14 @@ void MainWindow::showSettings()
     showPage(m_pages->indexOf(m_settings));
 }
 
-void MainWindow::closeEvent(QCloseEvent *event)
+void MainWindow::saveWindowState()
 {
     QSettings().setValue("window/geometry", saveGeometry());
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    saveWindowState();
     QMainWindow::closeEvent(event);
 }
 

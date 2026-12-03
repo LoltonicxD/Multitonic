@@ -1,5 +1,7 @@
 #include "core/Format.h"
 #include "core/MediaInfo.h"
+#include "core/Theme.h"
+#include "core/Updater.h"
 #include "tools/converter/ConversionRunner.h"
 #include "tools/converter/ConversionSettings.h"
 
@@ -168,6 +170,73 @@ private slots:
         s.videoCodec = "libvpx-vp9";
         s.audioCodec = "libopus";
         QVERIFY(s.warnings().isEmpty());
+    }
+
+    void targetSizeComputesBitrate()
+    {
+        ConversionSettings s;
+        s.targetSizeMB = 25;
+        s.audioBitrateKbps = 128;
+        MediaInfo src;
+        src.valid = src.hasVideo = true;
+        src.duration = 60;
+        // 25 Mo sur 60 s ≈ 3495 kb/s au total, × 0,97, moins 128 kb/s d'audio.
+        const int kbps = s.targetVideoBitrateKbps(src);
+        QVERIFY(kbps > 3200 && kbps < 3300);
+        const QStringList a = s.buildArguments("in.mp4", "out.mp4", src);
+        QCOMPARE(a.at(a.indexOf("-b:v") + 1), QStringLiteral("%1k").arg(kbps));
+        QVERIFY(!a.contains("-crf"));
+        // Sans durée connue : retour au mode qualité constante.
+        QVERIFY(s.buildArguments("in.mp4", "out.mp4").contains("-crf"));
+    }
+
+    void settingsRoundTripThroughJson()
+    {
+        ConversionSettings s;
+        s.container = "mkv";
+        s.videoCodec = "libx265";
+        s.scan = ConversionSettings::ScanMode::ProgressiveDouble;
+        s.frameRate = 59.94;
+        s.targetSizeMB = 100;
+        const ConversionSettings r = ConversionSettings::fromJson(s.toJson());
+        QCOMPARE(r.buildArguments("a", "b.mkv", interlaced1080()), s.buildArguments("a", "b.mkv", interlaced1080()));
+    }
+
+    void comparesVersions()
+    {
+        QVERIFY(Updater::compareVersions("0.2.0", "0.1.0") > 0);
+        QVERIFY(Updater::compareVersions("v0.10.0", "0.9.9") > 0);
+        QCOMPARE(Updater::compareVersions("v1.2", "1.2.0"), 0);
+        QVERIFY(Updater::compareVersions("1.0.0", "1.0.1") < 0);
+    }
+
+    void parsesGithubRelease()
+    {
+        const QByteArray json =
+            "{\"tag_name\":\"v0.3.0\",\"body\":\"- Nouveau\",\"html_url\":\"https://example.org/r\","
+            "\"assets\":[{\"name\":\"Multitonic-portable.zip\",\"browser_download_url\":\"https://x/zip\",\"size\":10},"
+            "{\"name\":\"Multitonic-Setup.exe\",\"browser_download_url\":\"https://x/setup\",\"size\":42}]}";
+        const Updater::Release r = Updater::parseRelease(json);
+        QCOMPARE(r.version, QStringLiteral("0.3.0"));
+        QCOMPARE(r.installerUrl, QStringLiteral("https://x/setup"));
+        QCOMPARE(r.installerSize, qint64(42));
+    }
+
+    void styleSheetsHaveNoUnresolvedVariables()
+    {
+        for (int mode : {0, 1}) {
+            for (const auto &preset : theme::accentPresets()) {
+                theme::Appearance a;
+                a.mode = theme::Mode(mode);
+                a.accent = preset.id;
+                a.textSize = theme::TextSize::Large;
+                a.compact = true;
+                // apply() a besoin d'une QApplication : on vérifie seulement la feuille générée.
+                const QString qss = theme::styleSheet(a);
+                QVERIFY2(!qss.contains('@'), qPrintable(preset.id));
+                QVERIFY(qss.contains("11.5pt")); // 10pt × 1,15
+            }
+        }
     }
 
     void parsesProgressLines()

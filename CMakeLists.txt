@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -14,7 +14,7 @@ include(GNUInstallDirs)
 
 option(MULTITONIC_BUILD_TESTS "Compiler les tests unitaires" ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg Concurrent)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg Concurrent Network)
 
 # ---------------------------------------------------------------------------
 # Bibliothèque « cœur » : toute l'application sauf main(), pour pouvoir la tester
@@ -28,6 +28,7 @@ add_library(multitonic_core STATIC
     src/core/ProcessPool.cpp
     src/core/Theme.cpp
     src/core/ToolRegistry.cpp
+    src/core/Updater.cpp
     src/app/HomePage.cpp
     src/app/MainWindow.cpp
     src/app/SettingsPage.cpp
@@ -50,14 +51,16 @@ if(MSVC)
     target_compile_options(multitonic_core PUBLIC /utf-8 /W3)
 endif()
 target_link_libraries(multitonic_core PUBLIC
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Concurrent)
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::Network)
 
 # ---------------------------------------------------------------------------
 # Exécutable
 # ---------------------------------------------------------------------------
 set(APP_SOURCES src/main.cpp)
 if(WIN32)
-    list(APPEND APP_SOURCES resources/windows/multitonic.rc)
+    # Icône et numéro de version de l'exécutable, générés depuis la version du projet.
+    configure_file(resources/windows/multitonic.rc.in ${CMAKE_CURRENT_BINARY_DIR}/multitonic.rc @ONLY)
+    list(APPEND APP_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/multitonic.rc)
 endif()
 
 qt_add_executable(Multitonic WIN32 MACOSX_BUNDLE ${APP_SOURCES})

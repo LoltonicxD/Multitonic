@@ -61,6 +61,7 @@ private:
     void updateEnabledState();
     void updateCommandPreview();
     void detectEncoders();
+    void setRunning(bool running);
     void startQueue();
     void stopQueue();
     void runNext();
@@ -90,6 +91,7 @@ private:
     QComboBox *m_container;
     QComboBox *m_videoCodec;
     QComboBox *m_quality;
+    QDoubleSpinBox *m_targetSize;
     QComboBox *m_speed;
     QComboBox *m_resolution;
     QSpinBox *m_customWidth;
@@ -103,6 +105,8 @@ private:
     QComboBox *m_audioCodec;
     QComboBox *m_audioBitrate;
     QCheckBox *m_sameFolder;
+    QCheckBox *m_addToLibrary;
+    QPushButton *m_openOutput;
     QLineEdit *m_outputDir;
     QPushButton *m_browseOutput;
     QLabel *m_warnings;

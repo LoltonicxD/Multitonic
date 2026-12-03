@@ -3,16 +3,144 @@
 #include <QApplication>
 #include <QFont>
 #include <QPalette>
+#include <QGuiApplication>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QStyleFactory>
+#include <QStyleHints>
 
 namespace mt::theme {
 
 namespace {
 
-QString styleSheet()
+Appearance g_current;
+
+QColor mix(const QColor &a, const QColor &b, double t)
+{
+    return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t,
+                            a.blueF() * (1 - t) + b.blueF() * t);
+}
+
+bool systemPrefersDark()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    if (QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light)
+        return false;
+    if (QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark)
+        return true;
+#endif
+    return true;
+}
+
+void setColors(const Appearance &a)
+{
+    const bool dark = a.mode == Mode::Dark || (a.mode == Mode::System && systemPrefersDark());
+    AccentPreset preset = accentPresets().first();
+    for (const AccentPreset &p : accentPresets())
+        if (p.id == a.accent)
+            preset = p;
+    accent = preset.primary;
+    accentAlt = preset.secondary;
+    if (dark) {
+        background = QColor(0x0E, 0x10, 0x17);
+        sidebar = QColor(0x12, 0x14, 0x1D);
+        surface = QColor(0x17, 0x1A, 0x24);
+        surfaceRaised = QColor(0x1E, 0x22, 0x2F);
+        border = QColor(0x2A, 0x2F, 0x3E);
+        text = QColor(0xE8, 0xEA, 0xF2);
+        textMuted = QColor(0x8B, 0x91, 0xA6);
+        onAccent = QColor(Qt::white);
+        success = QColor(0x34, 0xD3, 0x99);
+        warning = QColor(0xFB, 0xBF, 0x24);
+        danger = QColor(0xF8, 0x71, 0x71);
+    } else {
+        background = QColor(0xF4, 0xF5, 0xF9);
+        sidebar = QColor(0xFF, 0xFF, 0xFF);
+        surface = QColor(0xFF, 0xFF, 0xFF);
+        surfaceRaised = QColor(0xEE, 0xF0, 0xF6);
+        border = QColor(0xDD, 0xE1, 0xEA);
+        text = QColor(0x17, 0x1A, 0x26);
+        textMuted = QColor(0x64, 0x6B, 0x80);
+        onAccent = accent.darker(115);
+        accentAlt = accentAlt.darker(125); // meilleur contraste des liens sur fond clair
+        success = QColor(0x05, 0x96, 0x69);
+        warning = QColor(0xB4, 0x53, 0x09);
+        danger = QColor(0xDC, 0x26, 0x26);
+    }
+}
+
+double textScale(TextSize s)
+{
+    switch (s) {
+    case TextSize::Small: return 0.9;
+    case TextSize::Large: return 1.15;
+    case TextSize::Normal: break;
+    }
+    return 1.0;
+}
+
+} // namespace
+
+QVector<AccentPreset> accentPresets()
+{
+    return {
+        {"violet", QObject::tr("Violet néon"), QColor(0x8B, 0x5C, 0xF6), QColor(0x22, 0xD3, 0xEE)},
+        {"blue", QObject::tr("Bleu océan"), QColor(0x3B, 0x82, 0xF6), QColor(0x06, 0xB6, 0xD4)},
+        {"emerald", QObject::tr("Émeraude"), QColor(0x10, 0xB9, 0x81), QColor(0x84, 0xCC, 0x16)},
+        {"pink", QObject::tr("Rose fluo"), QColor(0xEC, 0x48, 0x99), QColor(0xF5, 0x9E, 0x0B)},
+        {"orange", QObject::tr("Coucher de soleil"), QColor(0xF9, 0x73, 0x16), QColor(0xEA, 0xB3, 0x08)},
+        {"red", QObject::tr("Rouge rubis"), QColor(0xEF, 0x44, 0x44), QColor(0xF9, 0x73, 0x16)},
+        {"teal", QObject::tr("Lagon"), QColor(0x14, 0xB8, 0xA6), QColor(0x38, 0xBD, 0xF8)},
+    };
+}
+
+Appearance Appearance::load()
+{
+    QSettings s;
+    Appearance a;
+    a.mode = Mode(qBound(0, s.value("appearance/mode", 0).toInt(), 2));
+    a.accent = s.value("appearance/accent", a.accent).toString();
+    a.textSize = TextSize(qBound(0, s.value("appearance/textSize", 1).toInt(), 2));
+    a.compact = s.value("appearance/compact", false).toBool();
+    a.animations = s.value("appearance/hover", true).toBool();
+    return a;
+}
+
+void Appearance::save() const
+{
+    QSettings s;
+    s.setValue("appearance/mode", int(mode));
+    s.setValue("appearance/accent", accent);
+    s.setValue("appearance/textSize", int(textSize));
+    s.setValue("appearance/compact", compact);
+    s.setValue("appearance/hover", animations);
+}
+
+bool Appearance::operator==(const Appearance &o) const
+{
+    return mode == o.mode && accent == o.accent && textSize == o.textSize && compact == o.compact
+        && animations == o.animations;
+}
+
+const Appearance &current()
+{
+    return g_current;
+}
+
+bool isDark()
+{
+    return text.lightness() > background.lightness();
+}
+
+QString rgb(const QColor &c)
+{
+    return QStringLiteral("%1,%2,%3").arg(c.red()).arg(c.green()).arg(c.blue());
+}
+
+QString styleSheet(const Appearance &appearance)
 {
     // Les couleurs sont injectées depuis Theme.h pour garder une seule source de vérité.
-    QString qss = QStringLiteral(R"QSS(
+    QString qss = R"QSS(
 * { outline: none; }
 QWidget { color: @text; font-size: 10pt; }
 QMainWindow, #PageRoot, #Pages, QScrollArea, QScrollArea > QWidget > QWidget { background: @background; }
@@ -29,8 +157,8 @@ QToolButton#NavButton {
 }
 QToolButton#NavButton:hover { background: @raised; color: @text; }
 QToolButton#NavButton:checked {
-    color: #FFFFFF;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(139,92,246,0.35), stop:1 rgba(34,211,238,0.12));
+    color: @onAccentNav;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(@accentRgb,0.35), stop:1 rgba(@cyanRgb,0.12));
 }
 
 /* ---------- Titres ---------- */
@@ -65,13 +193,13 @@ QPushButton {
 }
 QPushButton:hover { border-color: @accent; }
 QPushButton:pressed { background: @surface; }
-QPushButton:disabled { color: #555B6E; border-color: #23273280; }
+QPushButton:disabled { color: @disabled; }
 QPushButton[primary="true"] {
     border: none; color: #FFFFFF;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #8B5CF6, stop:1 #22B8E0);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @accent, stop:1 @cyanDeep);
 }
-QPushButton[primary="true"]:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9D74F8, stop:1 #3FD0EE); }
-QPushButton[primary="true"]:disabled { background: #2A2F3E; color: #6B7186; }
+QPushButton[primary="true"]:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @accentLight, stop:1 @cyan); }
+QPushButton[primary="true"]:disabled { background: @border; color: @muted; }
 QPushButton[danger="true"]:hover { border-color: @danger; color: @danger; }
 QPushButton[flat="true"] { background: transparent; border: none; padding: 6px; }
 QPushButton[flat="true"]:hover { background: @raised; }
@@ -82,29 +210,29 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
     padding: 6px 9px; color: @text; selection-background-color: @accent;
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus { border-color: @accent; }
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: #555B6E; }
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: @disabled; }
 QComboBox::drop-down { border: none; width: 22px; }
 QComboBox QAbstractItemView {
     background: @raised; border: 1px solid @border; border-radius: 8px; padding: 4px;
-    selection-background-color: rgba(139,92,246,0.35); color: @text;
+    selection-background-color: rgba(@accentRgb,0.35); color: @text;
 }
-QPlainTextEdit#Command { font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace; font-size: 9pt; color: #A5B4FC; }
+QPlainTextEdit#Command { font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace; font-size: 9pt; color: @code; }
 QCheckBox { spacing: 8px; }
 QCheckBox::indicator { width: 16px; height: 16px; border-radius: 5px; border: 1px solid @border; background: @background; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; }
 
 /* ---------- Listes & tableaux ---------- */
 QListView, QTableWidget, QTreeView { background: transparent; border: none; }
-QTableWidget { gridline-color: transparent; selection-background-color: rgba(139,92,246,0.22); selection-color: @text; }
+QTableWidget { gridline-color: transparent; selection-background-color: rgba(@accentRgb,0.22); selection-color: @text; }
 QTableWidget::item { padding: 6px; border-bottom: 1px solid @border; }
 QHeaderView::section { background: transparent; color: @muted; border: none; border-bottom: 1px solid @border; padding: 6px; font-weight: 700; font-size: 8pt; }
 QProgressBar { background: @background; border: 1px solid @border; border-radius: 6px; text-align: center; color: @text; font-size: 8pt; }
-QProgressBar::chunk { border-radius: 5px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #8B5CF6, stop:1 #22D3EE); }
+QProgressBar::chunk { border-radius: 5px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 @accent, stop:1 @cyan); }
 
 /* ---------- Barres de défilement ---------- */
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: @border; border-radius: 4px; min-height: 30px; }
-QScrollBar::handle:vertical:hover { background: #3A4054; }
+QScrollBar::handle:vertical:hover { background: @muted; }
 QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
 QScrollBar::handle:horizontal { background: @border; border-radius: 4px; min-width: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; border: none; width: 0; height: 0; }
@@ -112,26 +240,63 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 QSplitter::handle { background: transparent; }
 QMenu { background: @raised; border: 1px solid @border; border-radius: 8px; padding: 4px; }
 QMenu::item { padding: 6px 18px 6px 10px; border-radius: 6px; }
-QMenu::item:selected { background: rgba(139,92,246,0.30); }
+QMenu::item:selected { background: rgba(@accentRgb,0.30); }
 QMenu::separator { height: 1px; background: @border; margin: 4px 6px; }
 QStatusBar { background: @sidebar; color: @muted; border-top: 1px solid @border; }
 QMessageBox { background: @surface; }
-)QSS");
-    const QList<QPair<QString, QColor>> vars{
-        {"@background", background}, {"@sidebar", sidebar}, {"@surface", surface},
-        {"@raised", surfaceRaised}, {"@border", border}, {"@text", text},
-        {"@muted", textMuted}, {"@accent", accent}, {"@cyan", accentAlt},
-        {"@success", success}, {"@warning", warning}, {"@danger", danger},
+)QSS";
+    const bool dark = isDark();
+    const QList<QPair<QString, QString>> vars{
+        // Les noms longs d'abord, pour ne pas remplacer un préfixe.
+        {"@accentLight", accent.lighter(115).name()},
+        {"@accentRgb", rgb(accent)},
+        {"@cyanDeep", accentAlt.darker(110).name()},
+        {"@cyanRgb", rgb(accentAlt)},
+        {"@onAccentNav", onAccent.name()},
+        {"@background", background.name()}, {"@sidebar", sidebar.name()}, {"@surface", surface.name()},
+        {"@raised", surfaceRaised.name()}, {"@border", border.name()}, {"@text", text.name()},
+        {"@muted", textMuted.name()}, {"@accent", accent.name()}, {"@cyan", accentAlt.name()},
+        {"@success", success.name()}, {"@warning", warning.name()}, {"@danger", danger.name()},
+        {"@disabled", mix(textMuted, background, 0.45).name()},
+        {"@code", dark ? accent.lighter(150).name() : accent.darker(130).name()},
     };
-    for (const auto &[name, color] : vars)
-        qss.replace(name, color.name());
+    for (const auto &[name, value] : vars)
+        qss.replace(name, value);
+
+    // Taille du texte : toutes les tailles en points sont mises à l'échelle.
+    const double scale = textScale(appearance.textSize);
+    if (!qFuzzyCompare(scale, 1.0)) {
+        static const QRegularExpression pt(QStringLiteral("(\\d+(?:\\.\\d+)?)pt"));
+        QString out;
+        qsizetype last = 0;
+        auto it = pt.globalMatch(qss);
+        while (it.hasNext()) {
+            const auto m = it.next();
+            out += qss.mid(last, m.capturedStart() - last);
+            out += QString::number(m.captured(1).toDouble() * scale, 'f', 1) + QStringLiteral("pt");
+            last = m.capturedEnd();
+        }
+        out += qss.mid(last);
+        qss = out;
+    }
+    if (appearance.compact) {
+        qss += QStringLiteral(
+            "QPushButton { padding: 5px 10px; } QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { padding: 3px 7px; }"
+            " QToolButton#NavButton { padding: 6px 10px; } QGroupBox { padding: 12px 8px 8px 8px; }");
+    }
+    if (!appearance.animations) {
+        qss += QStringLiteral("#ToolCard:hover { border: 1px solid @b; background: @s; }")
+                   .replace("@b", border.name())
+                   .replace("@s", surface.name());
+    }
     return qss;
 }
 
-} // namespace
-
-void apply(QApplication &app)
+void apply(QApplication &app, const Appearance &appearance)
 {
+    g_current = appearance;
+    setColors(appearance);
+
     app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
     QPalette p;
@@ -144,22 +309,25 @@ void apply(QApplication &app)
     p.setColor(QPalette::ButtonText, text);
     p.setColor(QPalette::Highlight, accent);
     p.setColor(QPalette::HighlightedText, Qt::white);
+    p.setColor(QPalette::Light, surfaceRaised);
+    p.setColor(QPalette::Mid, border);
+    p.setColor(QPalette::Dark, border);
     p.setColor(QPalette::ToolTipBase, surfaceRaised);
     p.setColor(QPalette::ToolTipText, text);
     p.setColor(QPalette::PlaceholderText, textMuted);
     p.setColor(QPalette::Link, accentAlt);
-    p.setColor(QPalette::Disabled, QPalette::Text, QColor(0x55, 0x5B, 0x6E));
-    p.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(0x55, 0x5B, 0x6E));
+    p.setColor(QPalette::Disabled, QPalette::Text, mix(textMuted, background, 0.45));
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, mix(textMuted, background, 0.45));
     app.setPalette(p);
 
     QFont font = app.font();
 #ifdef Q_OS_WIN
     font.setFamily(QStringLiteral("Segoe UI"));
 #endif
-    font.setPointSizeF(10);
+    font.setPointSizeF(10 * textScale(appearance.textSize));
     app.setFont(font);
 
-    app.setStyleSheet(styleSheet());
+    app.setStyleSheet(styleSheet(appearance));
 }
 
 } // namespace mt::theme

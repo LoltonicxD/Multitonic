@@ -3,6 +3,7 @@
 #include "core/Format.h"
 
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QHash>
 #include <QObject>
 
@@ -62,6 +63,52 @@ bool ConversionSettings::reencodesVideo() const
 bool ConversionSettings::isAudioOnlyContainer() const
 {
     return isOneOf(container, {"mp3", "m4a"});
+}
+
+bool ConversionSettings::supportsTargetSize() const
+{
+    return isOneOf(videoCodec, {"libx264", "libx265", "libsvtav1", "libvpx-vp9", "h264_nvenc", "hevc_nvenc", "mpeg2video"});
+}
+
+int ConversionSettings::targetVideoBitrateKbps(const MediaInfo &source) const
+{
+    if (targetSizeMB <= 0 || source.duration <= 0)
+        return 0;
+    // Taille totale en kilobits, moins l'audio, avec 3 % de marge pour le conteneur.
+    const double totalKbits = targetSizeMB * 1024.0 * 1024.0 * 8.0 / 1000.0;
+    const bool lossyAudio = isOneOf(audioCodec, {"aac", "libmp3lame", "libopus", "ac3"});
+    const double audioKbps = audioCodec == QLatin1String("none") ? 0 : (lossyAudio ? audioBitrateKbps : 256);
+    const double video = totalKbits / source.duration * 0.97 - audioKbps;
+    return qMax(50, int(video));
+}
+
+QJsonObject ConversionSettings::toJson() const
+{
+    return QJsonObject{
+        {"container", container}, {"videoCodec", videoCodec}, {"audioCodec", audioCodec},
+        {"audioBitrateKbps", audioBitrateKbps}, {"targetHeight", targetHeight},
+        {"customWidth", customWidth}, {"scan", int(scan)}, {"frameRate", frameRate},
+        {"fpsMethod", int(fpsMethod)}, {"quality", int(quality)}, {"speed", int(speed)},
+        {"targetSizeMB", targetSizeMB},
+    };
+}
+
+ConversionSettings ConversionSettings::fromJson(const QJsonObject &o)
+{
+    ConversionSettings s;
+    s.container = o.value("container").toString(s.container);
+    s.videoCodec = o.value("videoCodec").toString(s.videoCodec);
+    s.audioCodec = o.value("audioCodec").toString(s.audioCodec);
+    s.audioBitrateKbps = o.value("audioBitrateKbps").toInt(s.audioBitrateKbps);
+    s.targetHeight = o.value("targetHeight").toInt();
+    s.customWidth = o.value("customWidth").toInt();
+    s.scan = ScanMode(qBound(0, o.value("scan").toInt(), 3));
+    s.frameRate = o.value("frameRate").toDouble();
+    s.fpsMethod = FpsMethod(qBound(0, o.value("fpsMethod").toInt(), 2));
+    s.quality = Quality(qBound(0, o.value("quality").toInt(1), 3));
+    s.speed = Speed(qBound(0, o.value("speed").toInt(1), 2));
+    s.targetSizeMB = o.value("targetSizeMB").toDouble();
+    return s;
 }
 
 bool ConversionSettings::changesImage() const
@@ -139,7 +186,25 @@ QStringList ConversionSettings::buildArguments(const QString &input, const QStri
             a << "-vf" << filters.join(',');
 
         a << "-c:v" << videoCodec;
-        if (videoCodec == QLatin1String("libx264")) {
+        const int targetKbps = supportsTargetSize() ? targetVideoBitrateKbps(source) : 0;
+        if (targetKbps > 0) {
+            // Taille cible : débit moyen plafonné (un seul passage).
+            a << "-b:v" << QStringLiteral("%1k").arg(targetKbps)
+              << "-maxrate" << QStringLiteral("%1k").arg(int(targetKbps * 1.5))
+              << "-bufsize" << QStringLiteral("%1k").arg(targetKbps * 2);
+            if (videoCodec == QLatin1String("libx264"))
+                a << "-preset" << pick(speed, "slow", "medium", "veryfast");
+            else if (videoCodec == QLatin1String("libx265"))
+                a << "-preset" << pick(speed, "slow", "medium", "fast");
+            else if (videoCodec == QLatin1String("libsvtav1"))
+                a << "-preset" << pick(speed, "4", "7", "10");
+            else if (videoCodec == QLatin1String("libvpx-vp9"))
+                a << "-deadline" << "good" << "-cpu-used" << pick(speed, "1", "3", "5") << "-row-mt" << "1";
+            else if (videoCodec.endsWith(QLatin1String("_nvenc")))
+                a << "-preset" << pick(speed, "p7", "p5", "p2");
+            if (isOneOf(videoCodec, {"libx265"}) && isOneOf(container, {"mp4", "mov"}))
+                a << "-tag:v" << "hvc1";
+        } else if (videoCodec == QLatin1String("libx264")) {
             a << "-crf" << QString::number(pick(quality, 17, 20, 23, 28))
               << "-preset" << pick(speed, "slow", "medium", "veryfast");
         } else if (videoCodec == QLatin1String("libx265")) {
@@ -228,6 +293,14 @@ QStringList ConversionSettings::warnings(const MediaInfo &source) const
     if ((scan == ScanMode::Progressive || scan == ScanMode::ProgressiveDouble) && source.valid
         && source.hasVideo && !source.isInterlaced())
         w << QObject::tr("La source semble déjà progressive : le désentrelacement n'aura que peu d'effet.");
+    if (targetSizeMB > 0 && reencodesVideo()) {
+        if (!supportsTargetSize())
+            w << QObject::tr("La taille cible n'est pas disponible avec ce codec (qualité « Haute » utilisée).");
+        else if (source.valid && source.duration <= 0)
+            w << QObject::tr("Durée inconnue : impossible de viser une taille, qualité « Haute » utilisée.");
+        else if (source.duration > 0 && targetVideoBitrateKbps(source) < 300)
+            w << QObject::tr("Taille cible très petite pour cette durée : l'image sera très dégradée.");
+    }
     if (frameRate > 0 && fpsMethod == FpsMethod::Interpolate)
         w << QObject::tr("L'interpolation de mouvement est très lente (souvent plus lente que le temps réel).");
     if (targetHeight > 0 && source.height > 0 && targetHeight > source.height)

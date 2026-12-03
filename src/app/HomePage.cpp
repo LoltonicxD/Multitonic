@@ -76,9 +76,10 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     auto *hero = new QFrame;
     hero->setObjectName(QStringLiteral("Hero"));
     hero->setStyleSheet(QStringLiteral(
-        "#Hero { border-radius: 22px; border: 1px solid #2A2F3E;"
+        "#Hero { border-radius: 22px; border: 1px solid %1;"
         " background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
-        " stop:0 rgba(139,92,246,0.28), stop:0.6 rgba(99,102,241,0.10), stop:1 rgba(34,211,238,0.18)); }"));
+        " stop:0 rgba(%2,0.28), stop:0.6 rgba(%2,0.08), stop:1 rgba(%3,0.18)); }")
+                            .arg(theme::border.name(), theme::rgb(theme::accent), theme::rgb(theme::accentAlt)));
     auto *h = new QHBoxLayout(hero);
     h->setContentsMargins(36, 32, 36, 32);
     h->setSpacing(28);
@@ -102,7 +103,8 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     pills->addWidget(m_ffmpegPill);
     auto *version = new QLabel;
     ui::setPillState(version, "ok", tr("Version %1").arg(QStringLiteral(MULTITONIC_VERSION)));
-    version->setStyleSheet(QStringLiteral("background: rgba(255,255,255,0.08); color: #E8EAF0;"));
+    version->setStyleSheet(QStringLiteral("background: rgba(%1,0.10); color: %2;")
+                               .arg(theme::rgb(theme::text), theme::text.name()));
     pills->addWidget(version);
     pills->addStretch();
     texts->addSpacing(6);

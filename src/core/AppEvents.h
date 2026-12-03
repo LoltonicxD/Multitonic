@@ -17,9 +17,24 @@ signals:
     void openToolRequested(const QString &toolId, const QStringList &files);
     void statusMessage(const QString &message);
     void ffmpegConfigurationChanged();
+    // Envoie des fichiers à un outil sans changer de page.
+    void filesSentToTool(const QString &toolId, const QStringList &files);
+    void appearanceChanged();
+    void conversionRunningChanged(bool running);
+
+public:
+    bool isConversionRunning() const { return m_conversionRunning; }
+    void setConversionRunning(bool running)
+    {
+        if (running == m_conversionRunning)
+            return;
+        m_conversionRunning = running;
+        emit conversionRunningChanged(running);
+    }
 
 private:
     using QObject::QObject;
+    bool m_conversionRunning = false;
 };
 
 } // namespace mt

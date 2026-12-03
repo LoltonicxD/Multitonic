@@ -37,6 +37,13 @@ struct ConversionSettings
     FpsMethod fpsMethod = FpsMethod::DropDuplicate;
     Quality quality = Quality::High;
     Speed speed = Speed::Medium;
+    double targetSizeMB = 0; // si > 0 : débit calculé pour viser cette taille de fichier
+
+    // Débit vidéo (kb/s) nécessaire pour atteindre targetSizeMB, ou 0 si impossible à calculer.
+    int targetVideoBitrateKbps(const MediaInfo &source) const;
+    bool supportsTargetSize() const;
+    QJsonObject toJson() const;
+    static ConversionSettings fromJson(const QJsonObject &o);
 
     bool reencodesVideo() const;
     bool isAudioOnlyContainer() const;

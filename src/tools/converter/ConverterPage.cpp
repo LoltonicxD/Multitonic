@@ -22,6 +22,8 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
@@ -107,6 +109,10 @@ QVector<Preset> presets()
     s.targetHeight = 720; s.scan = Scan::Progressive; s.quality = Quality::Balanced;
     s.speed = Speed::Fast; s.audioBitrateKbps = 128;
     list.append({QObject::tr("Partage léger — 720p H.264"), s});
+
+    s = {};
+    s.targetHeight = 720; s.scan = Scan::Progressive; s.targetSizeMB = 24; s.audioBitrateKbps = 128;
+    list.append({QObject::tr("Envoi léger — 25 Mo max (Discord, e-mail)"), s});
 
     s = {};
     s.container = "mkv"; s.videoCodec = "libx265"; s.speed = Speed::Slow;
@@ -195,6 +201,8 @@ ConverterPage::ConverterPage(QWidget *parent)
                 job.state = Job::Done;
                 job.progress = 1;
                 job.message.clear();
+                if (m_addToLibrary->isChecked())
+                    emit AppEvents::instance()->filesSentToTool(QStringLiteral("library"), {job.output});
             } else {
                 job.state = error == tr("Annulée") ? Job::Canceled : Job::Failed;
                 job.message = error;
@@ -214,8 +222,18 @@ ConverterPage::ConverterPage(QWidget *parent)
     m_outputDir->setText(st.value("converter/outputDir",
                                   QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation))
                                       .filePath(QStringLiteral("Multitonic"))).toString());
-    applyPreset(1);
-    m_preset->setCurrentIndex(1);
+    m_addToLibrary->setChecked(st.value("converter/addToLibrary", false).toBool());
+    connect(m_addToLibrary, &QCheckBox::toggled, this,
+            [](bool on) { QSettings().setValue("converter/addToLibrary", on); });
+    const QByteArray saved = st.value("converter/settings").toByteArray();
+    const int savedPreset = st.value("converter/preset", 1).toInt();
+    if (!saved.isEmpty()) {
+        applySettings(ConversionSettings::fromJson(QJsonDocument::fromJson(saved).object()));
+        const QSignalBlocker block(m_preset);
+        m_preset->setCurrentIndex(qBound(0, savedPreset, m_preset->count() - 1));
+    } else {
+        m_preset->setCurrentIndex(1);
+    }
     updateEnabledState();
     refreshAll();
     detectEncoders();
@@ -284,6 +302,15 @@ QWidget *ConverterPage::buildQueuePanel()
     auto *bottom = new QHBoxLayout;
     m_summary = ui::label(QString(), "Muted");
     bottom->addWidget(m_summary, 1);
+    m_openOutput = ui::button(tr("Ouvrir le dossier"), QStringLiteral("folder"));
+    bottom->addWidget(m_openOutput);
+    connect(m_openOutput, &QPushButton::clicked, this, [this] {
+        for (int i = int(m_jobs.size()) - 1; i >= 0; --i)
+            if (m_jobs.at(i).state == Job::Done) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_jobs.at(i).output).absolutePath()));
+                return;
+            }
+    });
     m_stopButton = ui::button(tr("Arrêter"), QStringLiteral("stop"));
     m_stopButton->setProperty("danger", true);
     m_startButton = ui::button(tr("Lancer la conversion"), QStringLiteral("play"), true);
@@ -394,6 +421,13 @@ QWidget *ConverterPage::buildSettingsPanel()
     m_quality->addItem(tr("Haute"), int(Quality::High));
     m_quality->addItem(tr("Équilibrée"), int(Quality::Balanced));
     m_quality->addItem(tr("Compacte (fichiers légers)"), int(Quality::Compact));
+    m_quality->addItem(tr("Taille de fichier cible…"), 99);
+    m_targetSize = new QDoubleSpinBox;
+    m_targetSize->setRange(1, 100000);
+    m_targetSize->setDecimals(0);
+    m_targetSize->setValue(25);
+    m_targetSize->setSuffix(tr(" Mo par fichier"));
+    m_targetSize->setToolTip(tr("Le débit vidéo est calculé à partir de la durée pour viser cette taille."));
     m_speed = combo();
     m_speed->addItem(tr("Lente — meilleure compression"), int(Speed::Slow));
     m_speed->addItem(tr("Normale"), int(Speed::Medium));
@@ -401,6 +435,7 @@ QWidget *ConverterPage::buildSettingsPanel()
     ff->addRow(tr("Conteneur"), m_container);
     ff->addRow(tr("Codec vidéo"), m_videoCodec);
     ff->addRow(tr("Qualité"), m_quality);
+    ff->addRow(QString(), m_targetSize);
     ff->addRow(tr("Vitesse"), m_speed);
     v->addWidget(formatBox);
 
@@ -486,6 +521,7 @@ QWidget *ConverterPage::buildSettingsPanel()
     auto *destBox = new QGroupBox(tr("DESTINATION"));
     auto *dv = new QVBoxLayout(destBox);
     m_sameFolder = new QCheckBox(tr("À côté du fichier source"));
+    m_addToLibrary = new QCheckBox(tr("Ajouter les fichiers convertis au dépôt de vidéos"));
     auto *dirRow = new QHBoxLayout;
     m_outputDir = new QLineEdit;
     m_browseOutput = ui::iconButton(QStringLiteral("folder"), tr("Choisir un dossier"));
@@ -493,6 +529,7 @@ QWidget *ConverterPage::buildSettingsPanel()
     dirRow->addWidget(m_browseOutput);
     dv->addWidget(m_sameFolder);
     dv->addLayout(dirRow);
+    dv->addWidget(m_addToLibrary);
     v->addWidget(destBox);
 
     m_warnings = new QLabel;
@@ -520,6 +557,7 @@ QWidget *ConverterPage::buildSettingsPanel()
     for (QSpinBox *sb : {m_customWidth, m_customHeight})
         connect(sb, &QSpinBox::valueChanged, this, &ConverterPage::onSettingsChanged);
     connect(m_customFps, &QDoubleSpinBox::valueChanged, this, &ConverterPage::onSettingsChanged);
+    connect(m_targetSize, &QDoubleSpinBox::valueChanged, this, &ConverterPage::onSettingsChanged);
     connect(m_preset, &QComboBox::currentIndexChanged, this, &ConverterPage::applyPreset);
     connect(m_sameFolder, &QCheckBox::toggled, this, [this](bool on) {
         QSettings().setValue("converter/sameFolder", on);
@@ -551,7 +589,9 @@ ConversionSettings ConverterPage::settings() const
     ConversionSettings s;
     s.container = m_container->currentData().toString();
     s.videoCodec = m_videoCodec->currentData().toString();
-    s.quality = Quality(m_quality->currentData().toInt());
+    const int q = m_quality->currentData().toInt();
+    s.quality = q == 99 ? Quality::High : Quality(q);
+    s.targetSizeMB = q == 99 ? m_targetSize->value() : 0;
     s.speed = Speed(m_speed->currentData().toInt());
     const int res = m_resolution->currentData().toInt();
     if (res == -1) {
@@ -574,7 +614,12 @@ void ConverterPage::applySettings(const ConversionSettings &s)
     m_applyingPreset = true;
     selectData(m_container, s.container);
     selectData(m_videoCodec, s.videoCodec);
-    selectData(m_quality, int(s.quality));
+    if (s.targetSizeMB > 0) {
+        selectData(m_quality, 99);
+        m_targetSize->setValue(s.targetSizeMB);
+    } else {
+        selectData(m_quality, int(s.quality));
+    }
     selectData(m_speed, int(s.speed));
     if (s.customWidth > 0) {
         selectData(m_resolution, -1);
@@ -621,12 +666,17 @@ void ConverterPage::onSettingsChanged()
             && p.customWidth == c.customWidth && p.scan == c.scan
             && qFuzzyCompare(p.frameRate + 1, c.frameRate + 1) && p.fpsMethod == c.fpsMethod
             && p.quality == c.quality && p.speed == c.speed
-            && p.audioBitrateKbps == c.audioBitrateKbps;
+            && p.audioBitrateKbps == c.audioBitrateKbps
+            && qFuzzyCompare(p.targetSizeMB + 1, c.targetSizeMB + 1);
         if (!same) {
             const QSignalBlocker block(m_preset);
             m_preset->setCurrentIndex(0);
         }
     }
+    // Mémorise les réglages pour la prochaine ouverture.
+    QSettings st;
+    st.setValue("converter/settings", QJsonDocument(settings().toJson()).toJson(QJsonDocument::Compact));
+    st.setValue("converter/preset", m_preset->currentIndex());
     updateEnabledState();
     refreshAll();
 }
@@ -643,6 +693,8 @@ void ConverterPage::updateEnabledState()
     m_videoCodec->setEnabled(!s.isAudioOnlyContainer());
     m_customSizeRow->setVisible(m_resolution->currentData().toInt() == -1);
     m_customFps->setVisible(m_fps->currentData().toDouble() < 0);
+    m_targetSize->setVisible(m_quality->currentData().toInt() == 99);
+    m_targetSize->setEnabled(video);
     m_fpsMethod->setEnabled(video && s.frameRate > 0);
     const bool lossy = QStringList{"aac", "libmp3lame", "libopus", "ac3"}.contains(s.audioCodec);
     m_audioBitrate->setEnabled(lossy);
@@ -664,6 +716,10 @@ void ConverterPage::updateEnabledState()
     m_settingsPanel->setEnabled(!m_running);
     m_startButton->setEnabled(!m_running && runnable && ffmpeg::isAvailable());
     m_stopButton->setVisible(m_running);
+    bool anyDone = false;
+    for (const Job &j : m_jobs)
+        anyDone |= j.state == Job::Done;
+    m_openOutput->setVisible(anyDone && !m_running);
     m_removeButton->setEnabled(!m_running && !m_table->selectedItems().isEmpty());
     m_clearButton->setEnabled(!m_running && hasJobs);
     m_table->setVisible(hasJobs);
@@ -935,14 +991,20 @@ void ConverterPage::startQueue()
         }
     }
     refreshAll();
-    m_running = true;
+    setRunning(true);
     updateEnabledState();
     runNext();
 }
 
+void ConverterPage::setRunning(bool running)
+{
+    m_running = running;
+    AppEvents::instance()->setConversionRunning(running);
+}
+
 void ConverterPage::stopQueue()
 {
-    m_running = false;
+    setRunning(false);
     m_runner->cancel();
     updateEnabledState();
 }
@@ -957,7 +1019,7 @@ void ConverterPage::runNext()
         }
     }
     if (next < 0) {
-        m_running = false;
+        setRunning(false);
         refreshAll();
         int done = 0;
         for (const Job &j : m_jobs)

@@ -22,6 +22,7 @@ public:
     void showHome();
     void showTool(const QString &toolId);
     void showSettings();
+    void saveWindowState();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -37,7 +38,7 @@ private:
     SettingsPage *m_settings;
     QHash<QString, int> m_toolIndex;
     QHash<QString, ToolPage *> m_toolPages;
-    QWidget *m_navContainer = nullptr;
+    QToolButton *m_settingsButton = nullptr;
 };
 
 } // namespace mt
