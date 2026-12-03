@@ -186,6 +186,46 @@ niveaux, courbes, teinte/saturation, balance, négatif, `Ctrl+0/1/+/-` zoom, `Es
 ![Styles de calque](docs/screenshots/photo-styles.png)
 ![Courbes avec histogramme](docs/screenshots/photo-courbes.png)
 
+### 📡 Studio de diffusion
+Un studio d'enregistrement et de direct dans l'esprit d'OBS : on compose des scènes, on prépare la suivante en
+aperçu pendant que le programme est à l'antenne, et on enregistre ou diffuse sans quitter Multitonic.
+
+- **Scènes et sources** : capture d'écran (DXGI ou GDI sous Windows), capture de fenêtre, capture de jeu
+  (plein écran ou fenêtré), caméra, média (fichier en boucle ou flux réseau), image (GIF animés compris), texte
+  (ou contenu d'un fichier, mis à jour chaque seconde), couleur, scène imbriquée, entrée et sortie audio.
+  Une source peut être réutilisée dans plusieurs scènes.
+- **Aperçu éditable** : déplacement, redimensionnement (Maj pour déformer), magnétisme et guides, flèches au pixel,
+  rotation, rognage, ajustement au canevas, ordre des calques, verrouillage, masquage, modes de fusion,
+  zones de sécurité. Glisser-déposer de fichiers directement dans l'aperçu.
+- **Mode studio (aperçu / programme)** : transition au clic, coupure, fondu, barre en T manuelle.
+  Transitions : coupure, fondu, fondu par une couleur, glissement, balayage, volet, zoom, flou.
+- **Filtres vidéo** par source : correction colorimétrique, incrustation chroma (fond vert), clé de couleur, LUT 3D,
+  netteté, flou, coins arrondis, masque d'image, défilement.
+- **Mixeur audio** : bureau (2 périphériques), micro/aux (3), plus le son de chaque source. Vumètres avec crête,
+  fader en dB, muet, écoute (monitoring) sur la sortie de votre choix, balance, mono, décalage de synchro,
+  **6 pistes** de sortie. Filtres : gain, porte de bruit, expandeur, compresseur, limiteur, égaliseur 3 bandes,
+  passe-haut, passe-bas, inversion de polarité.
+- **Enregistrement** en MKV, MP4, MP4 fragmenté, MOV, FLV ou TS, jusqu'à 6 pistes audio, pause, remux MKV → MP4
+  automatique, **replay buffer** (« enregistrer les 30 dernières secondes »), captures d'écran du programme.
+- **Direct** : Twitch (serveurs les plus proches chargés en un clic), YouTube (RTMPS), Kick, Facebook, Trovo,
+  TikTok, ou un serveur personnalisé RTMP / RTMPS / SRT. La **clé de flux** se saisit dans les paramètres et
+  n'apparaît jamais dans les messages. Reconnexion automatique en cas de coupure.
+- **Qualité** : x264, NVIDIA NVENC (H.264, HEVC, AV1), AMD AMF, Intel Quick Sync, x265, SVT-AV1 ; seuls les
+  encodeurs réellement utilisables sur la machine sont proposés. CBR / VBR / CRF / CQP, préréglage, profil,
+  images B, images clés. Résolution du canevas et de sortie, filtre de mise à l'échelle, 24 à 120 i/s,
+  NV12 / I420 / I444, BT.709 / BT.601, plage limitée ou complète, 44,1 ou 48 kHz.
+- **Projecteurs** plein écran (aperçu ou programme) sur un autre écran, **raccourcis clavier** configurables,
+  statistiques (images perdues, débit, rendu).
+
+Limites connues : la capture de jeu n'injecte rien dans le jeu (compatible anti-triche) ; elle utilise la
+duplication d'écran pour le plein écran et la capture de fenêtre sinon, ce qui ne fonctionne pas avec tous les
+jeux en plein écran exclusif. Pas de source navigateur. Les raccourcis ne marchent que lorsque Multitonic a le focus.
+
+![Studio de diffusion](docs/screenshots/studio.png)
+![Mode studio : aperçu et programme](docs/screenshots/studio-mode.png)
+![Paramètres de diffusion](docs/screenshots/studio-parametres.png)
+![Paramètres de sortie](docs/screenshots/studio-sortie.png)
+
 ### ⚙️ Paramètres
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
@@ -245,7 +285,8 @@ src/
     ├── converter/           convertisseur (réglages → arguments ffmpeg, file d'attente)
     ├── editor/              montage : projet, couleur (LUT 3D), graphe FFmpeg, aperçu, timeline, panneaux
     ├── audio/               studio audio : DSP, effets, pistes, lecture / enregistrement, vue multipiste
-    └── photo/               éditeur photo : document à calques, compositeur, réglages, filtres, outils, panneaux
+    ├── photo/               éditeur photo : document à calques, compositeur, réglages, filtres, outils, panneaux
+    └── studio/              studio de diffusion : scènes, sources, rendu, mixeur, sorties FFmpeg
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)
