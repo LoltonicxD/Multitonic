@@ -1,0 +1,28 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/">
+    <file alias="icons/studio-camera.svg">studio/camera.svg</file>
+    <file alias="icons/studio-chevron-down.svg">studio/chevron-down.svg</file>
+    <file alias="icons/studio-chevron-up.svg">studio/chevron-up.svg</file>
+    <file alias="icons/studio-eye-off.svg">studio/eye-off.svg</file>
+    <file alias="icons/studio-eye.svg">studio/eye.svg</file>
+    <file alias="icons/studio-filter.svg">studio/filter.svg</file>
+    <file alias="icons/studio-gamepad.svg">studio/gamepad.svg</file>
+    <file alias="icons/studio-globe.svg">studio/globe.svg</file>
+    <file alias="icons/studio-headphones.svg">studio/headphones.svg</file>
+    <file alias="icons/studio-layers.svg">studio/layers.svg</file>
+    <file alias="icons/studio-lock.svg">studio/lock.svg</file>
+    <file alias="icons/studio-maximize.svg">studio/maximize.svg</file>
+    <file alias="icons/studio-mic.svg">studio/mic.svg</file>
+    <file alias="icons/studio-monitor.svg">studio/monitor.svg</file>
+    <file alias="icons/studio-more.svg">studio/more.svg</file>
+    <file alias="icons/studio-radio.svg">studio/radio.svg</file>
+    <file alias="icons/studio-record.svg">studio/record.svg</file>
+    <file alias="icons/studio-replay.svg">studio/replay.svg</file>
+    <file alias="icons/studio-speaker.svg">studio/speaker.svg</file>
+    <file alias="icons/studio-square.svg">studio/square.svg</file>
+    <file alias="icons/studio-unlock.svg">studio/unlock.svg</file>
+    <file alias="icons/studio-video.svg">studio/video.svg</file>
+    <file alias="icons/studio-window.svg">studio/window.svg</file>
+  </qresource>
+</RCC>
