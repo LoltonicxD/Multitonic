@@ -86,6 +86,54 @@ par FFmpeg (`lut3d`), et les textes sont dessinés par le même code que l'aper�
 ![Colorimétrie : filtres](docs/screenshots/montage-couleur.png)
 ![Colorimétrie : réglages et roues chromatiques](docs/screenshots/montage-roues.png)
 
+### 🎚️ Studio audio
+Un éditeur sonore multipiste inspiré d'**Audacity**, pour monter un podcast, nettoyer une voix off, préparer une
+musique ou un son pour une vidéo.
+
+- **Multipiste** mono et stéréo : chaque piste a son volume, son panoramique, ses boutons **muet / solo**, sa couleur,
+  sa hauteur, et s'affiche en **forme d'onde**, en **forme d'onde dB** ou en **spectrogramme**.
+- **Sélection** à la souris sur une ou plusieurs pistes (glisser, Maj+clic pour étendre, Ctrl+clic pour ajouter
+  une piste, bords de la sélection ajustables), saisie précise du début et de la fin, double-clic = toute la piste.
+- **Édition** : couper, copier, coller, supprimer, remplacer par du silence, rogner, dupliquer, déplacer vers une
+  nouvelle piste, insérer du silence, outil de **déplacement dans le temps**. **Annuler / rétablir** sur 100 étapes.
+- **Lecture** en temps réel (boucle, vitesse ×0,5 à ×2, volume d'écoute, vumètres avec mémoire de crête et voyant
+  d'écrêtage), zoom à la molette jusqu'à l'échantillon près.
+- **Enregistrement au micro** dans une nouvelle piste, forme d'onde dessinée pendant la prise, écoute des autres
+  pistes pendant l'enregistrement, vumètre d'entrée pour régler son niveau, choix des périphériques.
+- **34 effets** avec **aperçu** à l'écoute, **préréglages** et réglages mémorisés, appliqués à la sélection
+  (ou à toute la piste) :
+  - *Volume* : amplifier, normaliser (crête), **normaliser la sonie (LUFS)**, fondus d'entrée / de sortie (4 courbes),
+    fondu réglable ;
+  - *Égaliseur et filtres* : **égaliseur graphique 10 bandes**, basses et aigus, filtre paramétrique
+    (passe-bas, passe-haut, passe-bande, coupe-bande, cloche, plateaux, pente jusqu'à 48 dB/oct) avec courbe de réponse ;
+  - *Dynamique* : **compresseur** (seuil, taux, attaque, relâchement, genou, compensation) avec courbe de transfert,
+    limiteur, porte de bruit ;
+  - *Restauration* : **réduction de bruit** par profil (comme Audacity), suppression du ronflement 50/60 Hz,
+    dé-esseur, composante continue, adoucissement de l'écrêtage ;
+  - *Temps et hauteur* : **vitesse**, **tempo sans changer la hauteur**, **hauteur sans changer la durée**,
+    tronquer les silences, répéter, inverser ;
+  - *Ambiance* : **réverbération** (petite pièce → cathédrale), écho, chorus, phaser, trémolo, distorsion, bitcrusher ;
+  - *Canaux* : inverser la polarité, échanger gauche/droite, **supprimer la voix (karaoké)**, largeur stéréo.
+- **Générateurs** : tonalité (sinus, carré, dent de scie, triangle), balayage, bruit blanc / rose / brun, DTMF, silence.
+- **Pistes** : mixer et rendre, séparer la stéréo, fusionner deux pistes mono, convertir en mono, aligner, retirer le
+  silence du début. **Fréquence du projet** modifiable (8 à 192 kHz, rééchantillonnage de qualité).
+- **Analyse** : spectre de fréquences (FFT jusqu'à 32 768 points, note musicale sous la souris), mesures de crête,
+  RMS, **sonie intégrée LUFS**, composante continue et écrêtage ; repérage automatique des écrêtages et des silences.
+- **Marqueurs** (Ctrl+B) ponctuels ou régions, renommables, navigation de marqueur en marqueur.
+- **Import** de tous les formats lus par FFmpeg (WAV, MP3, FLAC, OGG, Opus, M4A/AAC, AIFF, WMA… et le son des vidéos),
+  par glisser-déposer. **Export** en WAV 16/24/32 bits, FLAC, AIFF, MP3, Ogg Vorbis, Opus ou M4A, avec débit,
+  fréquence, mono/stéréo, **métadonnées** (titre, artiste, album…), export de la sélection ou **un fichier par marqueur**.
+- **Projets** `.mtaudio` (un seul fichier contenant tout le son).
+
+Raccourcis : `Espace` lecture/pause, `R` enregistrer, `L` boucle, `Ctrl+X/C/V`, `Suppr`, `Ctrl+L` silence,
+`Ctrl+T` rogner, `Ctrl+D` dupliquer, `Ctrl+A` tout sélectionner, `Ctrl+1`/`Ctrl+3` zoom, `Ctrl+E` zoom sur la
+sélection, `Ctrl+F` tout afficher, `Ctrl+R` répéter le dernier effet, `F1`/`F5` outils.
+
+![Studio audio](docs/screenshots/studio-audio.png)
+![Égaliseur graphique et spectrogramme](docs/screenshots/audio-egaliseur.png)
+![Compresseur](docs/screenshots/audio-compresseur.png)
+![Spectre de fréquences](docs/screenshots/audio-spectre.png)
+
 ### ⚙️ Paramètres
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
@@ -116,7 +164,7 @@ Le workflow publie alors automatiquement une **Release** `v0.4.0` avec l'install
 ## Compiler soi-même
 
 Prérequis : **CMake ≥ 3.21**, un compilateur **C++17**, **Qt ≥ 6.4** (modules Widgets, Svg, Concurrent, Network,
-et Multimedia pour le son de l'aperçu du montage, facultatif), et **FFmpeg ≥ 6.1** (`ffmpeg` + `ffprobe`) à l'exécution.
+et Multimedia pour le son : aperçu du montage, lecture et enregistrement du studio audio — facultatif), et **FFmpeg ≥ 6.1** (`ffmpeg` + `ffprobe`) à l'exécution.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -143,7 +191,8 @@ src/
 └── tools/
     ├── library/             dépôt de vidéos (modèle, filtres, cartes, page)
     ├── converter/           convertisseur (réglages → arguments ffmpeg, file d'attente)
-    └── editor/              montage : projet, couleur (LUT 3D), graphe FFmpeg, aperçu, timeline, panneaux
+    ├── editor/              montage : projet, couleur (LUT 3D), graphe FFmpeg, aperçu, timeline, panneaux
+    └── audio/               studio audio : DSP, effets, pistes, lecture / enregistrement, vue multipiste
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)
@@ -153,7 +202,8 @@ tests/                       tests unitaires (Qt Test)
 
 1. Créez `src/tools/<mon-outil>/` avec une classe qui hérite de `mt::Tool` (nom, description, icône, couleur)
    et une page qui hérite de `mt::ToolPage`.
-2. Ajoutez les fichiers dans `CMakeLists.txt`.
+2. Ajoutez les fichiers dans `CMakeLists.txt`, ou dans un fichier `<mon-outil>.cmake` inclus par une ligne
+   (comme `src/tools/audio/audio.cmake`, qui déclare aussi ses icônes et ses tests).
 3. Enregistrez l'outil dans `ToolRegistry::registerBuiltinTools()` (`src/core/ToolRegistry.cpp`).
 
 Il apparaît alors automatiquement dans la barre latérale et sur l'accueil. Les outils communiquent via

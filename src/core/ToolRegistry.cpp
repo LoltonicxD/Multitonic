@@ -1,5 +1,6 @@
 #include "core/ToolRegistry.h"
 
+#include "tools/audio/AudioTool.h"
 #include "tools/converter/ConverterTool.h"
 #include "tools/editor/EditorTool.h"
 #include "tools/library/LibraryTool.h"
@@ -20,6 +21,7 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<LibraryTool>());
     r.add(std::make_unique<ConverterTool>());
     r.add(std::make_unique<EditorTool>());
+    r.add(std::make_unique<AudioTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 

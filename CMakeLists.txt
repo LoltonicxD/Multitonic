@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.3.0
+    VERSION 0.4.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -118,3 +118,6 @@ if(MULTITONIC_BUILD_TESTS)
     add_test(NAME tst_editor COMMAND tst_editor)
     set_tests_properties(tst_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()
+
+# Outils ajoutés dans leur propre fichier (une ligne chacun).
+include(src/tools/audio/audio.cmake)
