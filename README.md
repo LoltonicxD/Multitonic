@@ -1,21 +1,109 @@
-# Multitonic
+<p align="center">
+  <img src="resources/logo/multitonic.svg" width="128" alt="Logo Multitonic">
+</p>
 
-Application de bureau Electron dédiée au lanceur Multitonic et à TempTaff.
+<h1 align="center">Multitonic</h1>
+<p align="center"><b>La boîte à outils multimédia, en C++ / Qt 6.</b><br>
+Rangez, analysez et convertissez vos vidéos au même endroit.</p>
 
-## Utilisation
+![Accueil](docs/screenshots/accueil.png)
 
-1. Installez [Node.js 20](https://nodejs.org/).
-2. À la racine du dépôt, exécutez `npm install`.
-3. Lancez l’application avec `npm start`.
+## Outils
 
-TempTaff se trouve dans `src/projects/TempTaff/index.html`.
+### 🎞️ Dépôt de vidéos
+Une bibliothèque pour toutes vos vidéos.
 
-## Authentification TempTaff
+- Import par fichiers, par dossier entier (récursif) ou par **glisser-déposer**.
+- Option pour **copier** les vidéos dans le dossier du dépôt, ou simplement les référencer là où elles sont.
+- **Miniatures** générées automatiquement, durée affichée sur chaque carte, taille des cartes réglable.
+- Fiche détaillée : résolution, **balayage (entrelacé / progressif)**, cadence, codecs, débit, taille…
+- Titre modifiable, **étiquettes**, **favoris**, recherche instantanée (titre, étiquette, codec, « 1080i »…), tris.
+- Détection des fichiers déplacés ou supprimés.
+- « Convertir » envoie directement la sélection au convertisseur.
 
-TempTaff utilise Firebase Authentication avec e-mail et mot de passe. Activez le fournisseur **E-mail/Mot de passe** dans Firebase Console pour le projet configuré dans la page TempTaff. Le flux prend en charge la création d’un compte, la connexion et la déconnexion. Les données Firestore de l’application sont indexées par UID Firebase. Les comptes PIN existants ne sont pas convertis automatiquement.
+![Dépôt de vidéos](docs/screenshots/depot-videos.png)
 
-## Créer l’installeur Windows
+### 🔁 Convertisseur de médias
+Conversion par lots, avec suivi de progression, vitesse et temps restant.
 
-Sur Windows, exécutez `npx electron-builder --win --publish never`. L’installeur NSIS `dist/Multitonic-Setup.exe` permet de choisir le dossier d’installation et crée des raccourcis Bureau et menu Démarrer.
+- **Codec vidéo** : H.264, H.265/HEVC, AV1, VP9, ProRes 422, MPEG-2, NVENC (GPU NVIDIA), copie sans réencodage, ou audio seul.
+- **Conteneur** : MP4, MKV, MOV, WebM, M4A, MP3.
+- **Résolution** : 2160, 1440, 1080, 720, 576, 480, 360 lignes ou taille personnalisée (bandes noires si besoin).
+- **Balayage i ↔ p** :
+  - *Progressif (p)* : désentrelace (ex. 1080i50 → 1080p25) avec le filtre `bwdif` ;
+  - *Progressif double cadence* : une image par trame (ex. 1080i50 → 1080p50), plus fluide ;
+  - *Entrelacé (i)* : produit de l'entrelacé trame haute d'abord (ex. 1080p50 → 1080i50).
+- **Fréquence d'images** : 23.976 à 120 i/s ou valeur libre, par suppression/duplication d'images, fondu, ou **interpolation de mouvement**.
+- **Audio** : AAC, MP3, Opus, AC-3, FLAC, PCM, copie ou suppression, débit réglable.
+- Préréglages prêts à l'emploi (YouTube 1080p, partage léger 720p, archivage HEVC, montage ProRes, désentrelacement TV/DVD, diffusion 1080i50, 60 i/s fluide, extraction MP3).
+- Avertissements de compatibilité (ex. WebM ⇒ VP9/AV1 + Opus) et **aperçu de la commande FFmpeg** exacte.
+- Les encodeurs absents de votre FFmpeg sont grisés automatiquement.
 
-GitHub Actions construit l’installeur à la demande (onglet **Actions**, workflow **Build Windows installer**) et à chaque push d’une étiquette `v*`. Une étiquette publiée déclenche une release GitHub contenant l’installeur.
+![Convertisseur](docs/screenshots/convertisseur.png)
+
+## Installation (Windows)
+
+Chaque push sur `main` et chaque pull request lance le workflow **Build** (onglet *Actions*).
+L'artefact **Multitonic-Windows** contient :
+
+- `Multitonic-Setup.exe` : installeur (choix du dossier, raccourcis Bureau et menu Démarrer) ;
+- `Multitonic-portable.zip` : version portable, sans installation.
+
+FFmpeg est inclus dans les deux. Pousser une étiquette `v*` (ex. `v0.1.0`) publie aussi une *release* GitHub.
+
+## Compiler soi-même
+
+Prérequis : **CMake ≥ 3.21**, un compilateur **C++17**, **Qt ≥ 6.4** (modules Widgets, Svg, Concurrent),
+et **FFmpeg** (`ffmpeg` + `ffprobe`) à l'exécution.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build        # tests unitaires
+./build/Multitonic            # Windows : build\Multitonic.exe
+```
+
+- **Windows** : installez Qt 6 (MSVC 2022 64 bits) avec l'installeur Qt, puis ouvrez le dossier dans
+  Visual Studio ou Qt Creator. Lancez `windeployqt` sur l'exécutable pour le rendre autonome.
+- **Ubuntu/Debian** : `sudo apt install qt6-base-dev qt6-svg-dev libgl-dev ffmpeg`.
+- **macOS** : `brew install qt ffmpeg`.
+
+FFmpeg est cherché dans le dossier de l'application, puis dans le `PATH`. Un autre dossier peut être
+choisi dans **Paramètres**.
+
+## Architecture
+
+```
+src/
+├── main.cpp                 point d'entrée
+├── app/                     fenêtre principale, accueil, paramètres
+├── core/                    socle commun : thème, icônes, FFmpeg, ffprobe, registre d'outils
+└── tools/
+    ├── library/             dépôt de vidéos (modèle, filtres, cartes, page)
+    └── converter/           convertisseur (réglages → arguments ffmpeg, file d'attente)
+resources/                   logo SVG, icônes, icône Windows
+packaging/windows/           script de l'installeur (Inno Setup)
+tests/                       tests unitaires (Qt Test)
+```
+
+### Ajouter un outil
+
+1. Créez `src/tools/<mon-outil>/` avec une classe qui hérite de `mt::Tool` (nom, description, icône, couleur)
+   et une page qui hérite de `mt::ToolPage`.
+2. Ajoutez les fichiers dans `CMakeLists.txt`.
+3. Enregistrez l'outil dans `ToolRegistry::registerBuiltinTools()` (`src/core/ToolRegistry.cpp`).
+
+Il apparaît alors automatiquement dans la barre latérale et sur l'accueil. Les outils communiquent via
+`AppEvents` (ex. `openToolRequested("converter", fichiers)`).
+
+## Identité visuelle
+
+- Logo : cinq barres d'égaliseur qui dessinent un **M**, avec une « note » au creux (`resources/logo/multitonic.svg`).
+- Dégradé signature : violet `#8B5CF6` → indigo `#6366F1` → cyan `#22D3EE`.
+- Thème sombre : fond `#0E1017`, surfaces `#171A24`, texte `#E8EAF0`.
+
+## Licences
+
+Le code de Multitonic appartient à son auteur. Les versions Windows embarquent une compilation **GPL**
+de FFmpeg (BtbN/FFmpeg-Builds), distribuée comme programme séparé avec sa licence (`FFMPEG-LICENSE.txt`).
+Qt est utilisé sous licence LGPL v3 (liaison dynamique).

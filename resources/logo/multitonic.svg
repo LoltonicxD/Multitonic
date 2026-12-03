@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B5CF6"/>
+      <stop offset="0.55" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E0F2FE" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#shine)"/>
+  <!-- Cinq barres d'égaliseur dessinant un « M » -->
+  <g fill="url(#bar)">
+    <rect x="92"  y="120" width="50" height="276" rx="25"/>
+    <rect x="162" y="186" width="50" height="210" rx="25"/>
+    <rect x="232" y="262" width="50" height="134" rx="25"/>
+    <rect x="302" y="186" width="50" height="210" rx="25"/>
+    <rect x="372" y="120" width="50" height="276" rx="25"/>
+  </g>
+  <!-- Le « ton » : une note lumineuse au creux du M -->
+  <circle cx="257" cy="196" r="27" fill="#FFFFFF"/>
+  <circle cx="257" cy="196" r="12" fill="#6366F1"/>
+</svg>
