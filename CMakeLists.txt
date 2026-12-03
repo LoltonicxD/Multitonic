@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -121,3 +121,4 @@ endif()
 
 # Outils ajoutés dans leur propre fichier (une ligne chacun).
 include(src/tools/audio/audio.cmake)
+include(src/tools/photo/photo.cmake)

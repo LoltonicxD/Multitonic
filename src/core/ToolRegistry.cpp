@@ -4,6 +4,7 @@
 #include "tools/converter/ConverterTool.h"
 #include "tools/editor/EditorTool.h"
 #include "tools/library/LibraryTool.h"
+#include "tools/photo/PhotoTool.h"
 
 namespace mt {
 
@@ -22,6 +23,7 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<ConverterTool>());
     r.add(std::make_unique<EditorTool>());
     r.add(std::make_unique<AudioTool>());
+    r.add(std::make_unique<PhotoTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 
