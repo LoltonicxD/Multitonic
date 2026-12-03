@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.3.0
+    VERSION 0.5.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -119,5 +119,6 @@ if(MULTITONIC_BUILD_TESTS)
     set_tests_properties(tst_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()
 
-# Éditeur photo (sources, icônes et tests dans son propre fichier).
+# Outils ajoutés dans leur propre fichier (une ligne chacun).
+include(src/tools/audio/audio.cmake)
 include(src/tools/photo/photo.cmake)
