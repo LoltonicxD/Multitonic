@@ -1,0 +1,21 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <file alias="audio-cursor.svg">icons/audio-cursor.svg</file>
+    <file alias="audio-fit.svg">icons/audio-fit.svg</file>
+    <file alias="audio-headphones.svg">icons/audio-headphones.svg</file>
+    <file alias="audio-loop.svg">icons/audio-loop.svg</file>
+    <file alias="audio-marker.svg">icons/audio-marker.svg</file>
+    <file alias="audio-mic.svg">icons/audio-mic.svg</file>
+    <file alias="audio-move.svg">icons/audio-move.svg</file>
+    <file alias="audio-paste.svg">icons/audio-paste.svg</file>
+    <file alias="audio-record.svg">icons/audio-record.svg</file>
+    <file alias="audio-silence.svg">icons/audio-silence.svg</file>
+    <file alias="audio-spectrum.svg">icons/audio-spectrum.svg</file>
+    <file alias="audio-split.svg">icons/audio-split.svg</file>
+    <file alias="audio-trim.svg">icons/audio-trim.svg</file>
+    <file alias="audio-wand.svg">icons/audio-wand.svg</file>
+    <file alias="audio-wave.svg">icons/audio-wave.svg</file>
+    <file alias="audio-zoomsel.svg">icons/audio-zoomsel.svg</file>
+  </qresource>
+</RCC>
