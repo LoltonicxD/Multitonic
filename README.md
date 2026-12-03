@@ -134,6 +134,58 @@ sélection, `Ctrl+F` tout afficher, `Ctrl+R` répéter le dernier effet, `F1`/`F
 ![Compresseur](docs/screenshots/audio-compresseur.png)
 ![Spectre de fréquences](docs/screenshots/audio-spectre.png)
 
+### 🖼️ Éditeur photo
+Un éditeur d'images à calques inspiré de **PhotoFiltre** et de **Photoshop**, pour retoucher une photo, préparer une
+miniature ou composer une affiche.
+
+- **Calques complets** : calques de pixels, de **texte** (police, taille, gras/italique/souligné, couleur, alignement,
+  interlettrage, interligne, rotation, paragraphe), de **forme** vectorielle (rectangle, rectangle arrondi, ellipse,
+  ligne, polygone, étoile, flèche, cœur ; fond, contour, tirets), de **remplissage** (couleur, dégradé, motif) et de
+  **réglage** non destructif. **Groupes** imbriqués (mode Transfert ou isolé), **masques d'écrêtage**, verrous
+  (pixels transparents, position, tout), étiquettes de couleur, solo (Alt+clic sur l'œil), glisser-déposer pour
+  réorganiser, vignettes en direct.
+- **27 modes de fusion** (Normal, Fondu, Obscurcir, Produit, Densité couleur +, Superposition, Lumière tamisée / crue /
+  vive / linéaire, Différence, Exclusion, Teinte, Saturation, Couleur, Luminosité…), **opacité** et **opacité du fond**.
+- **Masques de fusion** : tout afficher, tout masquer ou depuis la sélection ; peinture dans le masque, inversion,
+  activation (Maj+clic), application.
+- **Styles de calque** avec aperçu en direct : ombre portée, ombre interne, lueur externe et interne, biseautage et
+  estampage, satin, incrustation couleur, incrustation en dégradé, contour ; copier / coller un style, préréglages.
+- **25 outils** : déplacement (sélection automatique, pixels flottants), rectangle et ellipse de sélection
+  (proportions ou taille fixes), lasso, lasso polygonal, **baguette magique** (tolérance, contiguë), recadrage
+  (ratios), pipette, **pinceau**, crayon, gomme, **tampon de duplication**, **correcteur**, densité − / +, éponge,
+  goutte d'eau, netteté, doigt, pot de peinture, **dégradé** (linéaire, radial, angulaire, réfléchi, losange),
+  texte, formes, main et zoom. Taille, dureté, opacité, flux et espacement réglables dans la barre d'options.
+- **Sélections** : ajouter / soustraire / intersecter (Maj / Alt), contour progressif, dilater, contracter, cadre,
+  lisser, intervertir, sélection des pixels d'un calque (Ctrl+clic sur la vignette), plage de couleurs ; fourmis
+  animées.
+- **15 réglages** (en calque ou directement sur les pixels) : luminosité/contraste, **niveaux** et **courbes** avec
+  histogramme, exposition, vibrance, **teinte/saturation** (redéfinir), balance des couleurs, noir et blanc, filtre
+  photo, mélangeur de couches, correction sélective, négatif, isohélie, seuil, courbe de transfert de dégradé ;
+  tons et contraste automatiques, désaturation, égalisation.
+- **32 filtres** avec aperçu sur l'image : flou gaussien, de l'objectif, de mouvement, radial, tilt-shift ; plus net,
+  accentuation, passe-haut ; bruit, médiane, antipoussière ; mosaïque, cristallisation, demi-teintes ; tourbillon,
+  pincement, sphérisation, ondulation, onde, coordonnées polaires, décalage ; estampage, contours, contours lumineux,
+  solarisation, peinture à l'huile ; vignettage, nuages, halo lumineux ; maximum, minimum, tons foncés/tons clairs.
+- **Image** : taille de l'image (rééchantillonnage), taille de la zone de travail (ancrage), rotations, symétries,
+  recadrer sur la sélection, rogner ; **transformation manuelle** (Ctrl+T : échelle, rotation, Maj pour garder les
+  proportions), symétrie et rotation du calque, alignement sur la zone de travail ou la sélection.
+- **Historique** illimité dans la session (60 étapes) avec panneau pour revenir à n'importe quel état.
+- **Plusieurs documents** en onglets, coller une image du presse-papiers comme nouveau document, glisser-déposer
+  d'images comme calques.
+- **Fichiers** : ouverture PNG, JPEG, WebP, BMP, TIFF, GIF… (orientation EXIF respectée) ; **export** PNG, JPEG,
+  WebP (avec ou sans perte), BMP, TIFF avec qualité, mise à l'échelle et estimation du poids ; **projet `.mtphoto`**
+  qui conserve tous les calques, masques, styles et réglages.
+
+Raccourcis : lettres des outils (`V` `M` `L` `W` `C` `I` `B` `E` `S` `J` `O` `R` `G` `T` `U` `H` `Z`, appuyez de nouveau
+pour alterner), `[` `]` taille de l'outil, `X` inverser les couleurs, `D` couleurs par défaut, `Q` peindre dans le
+masque, `Ctrl+Z/Y`, `Ctrl+T` transformation, `Ctrl+J` calque par copier, `Ctrl+Maj+N` nouveau calque, `Ctrl+G`
+grouper, `Ctrl+E` fusionner, `Ctrl+A/D` sélectionner / désélectionner, `Ctrl+Maj+I` intervertir, `Ctrl+L/M/U/B/I`
+niveaux, courbes, teinte/saturation, balance, négatif, `Ctrl+0/1/+/-` zoom, `Espace` main.
+
+![Éditeur photo](docs/screenshots/editeur-photo.png)
+![Styles de calque](docs/screenshots/photo-styles.png)
+![Courbes avec histogramme](docs/screenshots/photo-courbes.png)
+
 ### 📡 Studio de diffusion
 Un studio d'enregistrement et de direct dans l'esprit d'OBS : on compose des scènes, on prépare la suivante en
 aperçu pendant que le programme est à l'antenne, et on enregistre ou diffuse sans quitter Multitonic.
@@ -233,6 +285,7 @@ src/
     ├── converter/           convertisseur (réglages → arguments ffmpeg, file d'attente)
     ├── editor/              montage : projet, couleur (LUT 3D), graphe FFmpeg, aperçu, timeline, panneaux
     ├── audio/               studio audio : DSP, effets, pistes, lecture / enregistrement, vue multipiste
+    ├── photo/               éditeur photo : document à calques, compositeur, réglages, filtres, outils, panneaux
     └── studio/              studio de diffusion : scènes, sources, rendu, mixeur, sorties FFmpeg
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)

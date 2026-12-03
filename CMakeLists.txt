@@ -122,4 +122,5 @@ endif()
 
 # Outils ajoutés dans leur propre fichier (une ligne chacun).
 include(src/tools/audio/audio.cmake)
+include(src/tools/photo/photo.cmake)
 include(src/tools/studio/studio.cmake)
