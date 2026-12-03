@@ -22,6 +22,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -356,7 +357,16 @@ OperationDialog::OperationDialog(Editor *editor, const QString &kind, const QStr
     setWindowTitle(adj ? adjustmentName(key) : filterName(key));
     setMinimumWidth(420);
     const ParamList defs = adj ? adjustmentParams(key) : filterParams(key);
-    const QVariantMap values = adj ? makeAdjustment(key).params : defaultsOf(defs);
+    QVariantMap values = adj ? makeAdjustment(key).params : defaultsOf(defs);
+    if (!adj) {
+        const QVariantMap saved = QSettings().value(QStringLiteral("photo/filter/") + key).toMap();
+        for (auto it = saved.begin(); it != saved.end(); ++it)
+            if (values.contains(it.key()))
+                values[it.key()] = it.value();
+    }
+    bool special = false;
+    for (const ParamDef &d : defs)
+        special = special || d.type == ParamType::Levels || d.type == ParamType::Curves;
     m_form = new ParamForm(defs, values);
     if (const Layer *l = editor->active())
         m_form->setHistogramSource(l->type == LayerType::Pixel ? renderLayerContent(*l, editor->doc().size) : editor->composite());
@@ -364,7 +374,9 @@ OperationDialog::OperationDialog(Editor *editor, const QString &kind, const QStr
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidget(m_form);
-    scroll->setMinimumHeight(std::min(560, m_form->sizeHint().height() + 10));
+    scroll->setMinimumHeight(special ? 560 : std::min(560, m_form->sizeHint().height() + 10));
+    if (special)
+        setMinimumWidth(480);
     m_preview = new QCheckBox(tr("Aperçu"));
     m_preview->setChecked(true);
     auto *reset = ui::button(tr("Réinitialiser"), "refresh");
@@ -422,6 +434,8 @@ void OperationDialog::accept()
             m_editor->applyAdjustmentNow(a);
         } else {
             m_editor->applyFilterNow(m_key, m_form->values());
+            // Réglages mémorisés pour « Dernier filtre » et la prochaine ouverture.
+            QSettings().setValue(QStringLiteral("photo/filter/") + m_key, m_form->values());
         }
     }
     QDialog::accept();

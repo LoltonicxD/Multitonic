@@ -84,7 +84,7 @@ SliderField::SliderField(double min, double max, double value, int decimals, con
     m_spin->setDecimals(decimals);
     m_spin->setSuffix(suffix);
     m_spin->setSingleStep(decimals > 0 ? 1.0 / m_scale * (decimals > 1 ? 10 : 1) : 1);
-    m_spin->setFixedWidth(suffix.size() > 2 ? 92 : 76);
+    m_spin->setFixedWidth(92);
     m_spin->setKeyboardTracking(false);
     m_spin->setAlignment(Qt::AlignRight);
     row->addWidget(m_slider, 1);

@@ -243,7 +243,10 @@ void Editor::setFilePath(const QString &path)
 
 QString Editor::displayName() const
 {
-    return m_path.isEmpty() ? tr("Sans titre") : QFileInfo(m_path).fileName();
+    if (!m_path.isEmpty())
+        return QFileInfo(m_path).fileName();
+    const QString untitled = property("untitledName").toString();
+    return untitled.isEmpty() ? tr("Sans titre") : untitled;
 }
 
 void Editor::refresh(const QRect &dirty)

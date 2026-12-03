@@ -43,8 +43,11 @@ ToolOptionsBar::ToolOptionsBar(Workspace *ws, QWidget *parent) : QWidget(parent)
 
 void ToolOptionsBar::rebuild()
 {
-    if (m_content)
+    if (m_content) {
+        m_row->removeWidget(m_content);
+        m_content->hide();
         m_content->deleteLater();
+    }
     m_content = new QWidget;
     auto *row = new QHBoxLayout(m_content);
     row->setContentsMargins(0, 0, 0, 0);
@@ -279,6 +282,8 @@ void ToolOptionsBar::rebuild()
         break;
     case ToolKind::Text: {
         auto *font = new QFontComboBox;
+    font->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    font->setMinimumContentsLength(10);
         if (!s.fontFamily.isEmpty())
             font->setCurrentFont(QFont(s.fontFamily));
         row->addWidget(font);

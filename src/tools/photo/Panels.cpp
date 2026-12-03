@@ -823,6 +823,8 @@ QWidget *PropertiesPanel::buildText(const Layer &l)
     connect(text, &QPlainTextEdit::textChanged, this, [text, edit] { edit([&](TextData &t) { t.text = text->toPlainText(); }); });
 
     auto *font = new QFontComboBox;
+    font->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    font->setMinimumContentsLength(6);
     font->setCurrentFont(QFont(l.text.family));
     grid->addWidget(new QLabel(tr("Police")), 1, 0);
     grid->addWidget(font, 1, 1);

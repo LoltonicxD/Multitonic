@@ -14,6 +14,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -31,6 +32,8 @@
 #include <QToolButton>
 #include <QUrl>
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace mt::photo {
@@ -193,24 +196,19 @@ PhotoPage::PhotoPage(QWidget *parent)
     auto *layersFrame = panelFrame();
     auto *lv = new QVBoxLayout(layersFrame);
     lv->setContentsMargins(8, 8, 8, 8);
-    auto *layersTitle = new QHBoxLayout;
-    auto *li = new QLabel;
-    li->setPixmap(icons::pixmap("photo/layers", theme::text, 16));
-    layersTitle->addWidget(li);
-    layersTitle->addWidget(ui::label(tr("Calques"), "SectionTitle"), 1);
-    lv->addLayout(layersTitle);
     m_layers = new LayersPanel;
     lv->addWidget(m_layers, 1);
     right->addWidget(layersFrame);
     right->setStretchFactor(0, 2);
     right->setStretchFactor(1, 3);
     right->setSizes({300, 420});
+    right->setMinimumWidth(340);
     split->addWidget(right);
 
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
     split->setStretchFactor(2, 0);
-    split->setSizes({64, 900, 330});
+    split->setSizes({64, 880, 360});
     root->addWidget(split, 1);
 
     buildMenus();
