@@ -118,3 +118,6 @@ if(MULTITONIC_BUILD_TESTS)
     add_test(NAME tst_editor COMMAND tst_editor)
     set_tests_properties(tst_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()
+
+# Éditeur photo (sources, icônes et tests dans son propre fichier).
+include(src/tools/photo/photo.cmake)
