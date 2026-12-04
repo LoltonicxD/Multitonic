@@ -3,6 +3,8 @@
 #include "core/FFmpeg.h"
 #include "tools/editor/AudioPlayer.h"
 #include "tools/editor/ColorLut.h"
+#include "tools/editor/Effects.h"
+#include "tools/editor/Transitions.h"
 #include "tools/editor/RenderGraph.h"
 #include "tools/editor/TextRenderer.h"
 
@@ -341,6 +343,9 @@ void PreviewEngine::tick()
     bool textsActive = false;
     for (const TextClip &t : m_project.texts)
         textsActive |= now >= t.start - 0.05 && now < t.end() + 0.05;
+    // Effets animés (grain, glitch, zoom…) : même chose, l'image change à chaque instant.
+    for (int i : visible)
+        textsActive |= effects::isAnimated(m_project.video.at(i).effects);
     if (textsActive && now - m_lastTextCompose >= 1.0 / m_project.fps)
         changed = true;
 
@@ -483,6 +488,13 @@ void PreviewEngine::compose(double t, const QHash<QString, QImage> &frames)
         if (!m_compare) {
             img = img.convertToFormat(QImage::Format_RGBX8888);
             applyGrade(img, c.color);
+            if (!c.effects.isEmpty()) {
+                effects::Context ctx;
+                ctx.frame = size;
+                ctx.clipLength = c.length();
+                ctx.fps = m_project.fps;
+                effects::apply(img, c.effects, std::clamp(t - m_project.clipStart(i), 0.0, c.length()), ctx);
+            }
         }
         graded.append(img);
     }
@@ -492,7 +504,7 @@ void PreviewEngine::compose(double t, const QHash<QString, QImage> &frames)
         const int a = visible.first();
         const double d = m_project.transitionAfter(a);
         const double progress = d > 0 ? std::clamp((t - m_project.clipStart(a + 1)) / d, 0.0, 1.0) : 1.0;
-        drawTransition(p, graded[0], graded[1], progress, m_project.video.at(a).transition);
+        p.drawImage(0, 0, transitions::render(graded[0], graded[1], progress, m_project.video.at(a).transition));
     }
 
     if (t <= m_project.videoDuration() + 1e-6) {
@@ -503,68 +515,6 @@ void PreviewEngine::compose(double t, const QHash<QString, QImage> &frames)
     p.end();
     m_frame = canvas;
     emit frameReady(canvas);
-}
-
-void PreviewEngine::drawTransition(QPainter &p, const QImage &a, const QImage &b, double x,
-                                   const QString &type) const
-{
-    const int w = a.width(), h = a.height();
-    auto smooth = [](double v) { return v * v * (3 - 2 * v); };
-    if (type == QLatin1String("fadeblack") || type == QLatin1String("fadewhite")) {
-        const QColor c = type == QLatin1String("fadeblack") ? Qt::black : Qt::white;
-        if (x < 0.5) {
-            p.drawImage(0, 0, a);
-            p.setOpacity(smooth(x * 2));
-        } else {
-            p.drawImage(0, 0, b);
-            p.setOpacity(smooth((1 - x) * 2));
-        }
-        p.fillRect(0, 0, w, h, c);
-        p.setOpacity(1);
-    } else if (type == QLatin1String("wipeleft")) {
-        p.drawImage(0, 0, a);
-        const int edge = int(w * (1 - x));
-        p.drawImage(QRect(edge, 0, w - edge, h), b, QRect(edge, 0, w - edge, h));
-    } else if (type == QLatin1String("wiperight")) {
-        p.drawImage(0, 0, a);
-        const int edge = int(w * x);
-        p.drawImage(QRect(0, 0, edge, h), b, QRect(0, 0, edge, h));
-    } else if (type == QLatin1String("slideleft")) {
-        p.drawImage(int(-w * x), 0, a);
-        p.drawImage(int(w * (1 - x)), 0, b);
-    } else if (type == QLatin1String("slideright")) {
-        p.drawImage(int(w * x), 0, a);
-        p.drawImage(int(-w * (1 - x)), 0, b);
-    } else if (type == QLatin1String("slideup")) {
-        p.drawImage(0, int(-h * x), a);
-        p.drawImage(0, int(h * (1 - x)), b);
-    } else if (type == QLatin1String("circleopen")) {
-        p.drawImage(0, 0, a);
-        QPainterPath circle;
-        const double r = std::hypot(w / 2.0, h / 2.0) * x;
-        circle.addEllipse(QPointF(w / 2.0, h / 2.0), r, r);
-        p.save();
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setClipPath(circle);
-        p.drawImage(0, 0, b);
-        p.restore();
-    } else if (type == QLatin1String("zoomin")) {
-        p.save();
-        const double z = 1 + x;
-        p.translate(w / 2.0, h / 2.0);
-        p.scale(z, z);
-        p.translate(-w / 2.0, -h / 2.0);
-        p.drawImage(0, 0, a);
-        p.restore();
-        p.setOpacity(smooth(x));
-        p.drawImage(0, 0, b);
-        p.setOpacity(1);
-    } else { // fondu enchaîné
-        p.drawImage(0, 0, a);
-        p.setOpacity(x);
-        p.drawImage(0, 0, b);
-        p.setOpacity(1);
-    }
 }
 
 } // namespace mt::editor

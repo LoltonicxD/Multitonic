@@ -21,11 +21,26 @@ enum class FitMode {
 
 struct TransitionKind
 {
-    QString id;     // nom du filtre « xfade » de FFmpeg
+    QString id;       // nom de la transition du filtre « xfade » de FFmpeg
     QString label;
+    QString category; // vide pour « aucune »
 };
+// Catalogue complet (défini dans Transitions.cpp), « aucune » en premier.
 const QVector<TransitionKind> &transitionKinds();
+QStringList transitionCategories();
 QString transitionLabel(const QString &id);
+bool isKnownTransition(const QString &id);
+
+// Effet visuel appliqué à un clip (flou, glitch, vignette…), voir Effects.h.
+struct ClipEffect
+{
+    QString id;
+    double amount = 50; // intensité, 0 – 100
+
+    QJsonObject toJson() const;
+    static ClipEffect fromJson(const QJsonObject &o);
+    bool operator==(const ClipEffect &o) const { return id == o.id && amount == o.amount; }
+};
 
 // Un clip de la piste vidéo principale (vidéo ou image fixe).
 struct VideoClip
@@ -43,6 +58,7 @@ struct VideoClip
     FitMode fit = FitMode::Fit;
     double zoom = 1;            // 1 – 3 (recadrage)
     ColorGrade color;
+    QVector<ClipEffect> effects; // appliqués dans l'ordre, après la couleur
     QString transition;         // transition vers le clip suivant ("" = coupe franche)
     double transitionDuration = 0.5;
 
@@ -52,7 +68,26 @@ struct VideoClip
     static VideoClip fromJson(const QJsonObject &o);
 };
 
-enum class TextAnimation { None, Fade, Pop, Slide };
+// Animation d'entrée / de sortie d'un texte (la sortie joue l'entrée à l'envers).
+enum class TextAnimation { None, Fade, Pop, SlideUp, SlideDown, SlideLeft, SlideRight, Zoom, Typewriter, Letters,
+                           Blur, Bounce, Spin, Wipe };
+// Animation en boucle pendant toute la durée du texte.
+enum class TextLoop { None, Pulse, Swing, Wave, Blink, Float, Shake };
+
+struct TextAnimationKind
+{
+    TextAnimation id;
+    QString key;   // nom dans le fichier projet
+    QString label;
+};
+const QVector<TextAnimationKind> &textAnimations();
+struct TextLoopKind
+{
+    TextLoop id;
+    QString key;
+    QString label;
+};
+const QVector<TextLoopKind> &textLoops();
 
 struct TextClip
 {
@@ -63,15 +98,28 @@ struct TextClip
     QString font;               // vide = police par défaut
     double size = 8;            // hauteur des lettres, en % de la hauteur de l'image
     QColor color = Qt::white;
+    bool gradient = false;      // dégradé de « color » vers « color2 »
+    QColor color2 = QColor(255, 196, 0);
+    double gradientAngle = 90;  // degrés, 90 = de haut en bas
     bool bold = true;
     bool italic = false;
+    double letterSpacing = 0;   // espacement des lettres, en % de la taille
     double outline = 0;         // épaisseur du contour, en % de la taille
     QColor outlineColor = Qt::black;
     bool shadow = true;
+    QColor shadowColor = QColor(0, 0, 0, 110);
+    double shadowBlur = 0;      // 0 – 100
+    double shadowDistance = 7.5; // en % de la taille
+    bool glow = false;          // halo lumineux (néon)
+    QColor glowColor = QColor(255, 64, 200);
+    double glowSize = 40;       // 0 – 100
     bool background = false;
     QColor backgroundColor = QColor(0, 0, 0, 160);
     QPointF position{0.5, 0.82}; // centre du texte, en fraction de l'image
-    TextAnimation animation = TextAnimation::Fade;
+    TextAnimation animationIn = TextAnimation::Fade;
+    TextAnimation animationOut = TextAnimation::Fade;
+    TextLoop loop = TextLoop::None;
+    double animationDuration = 0.4; // durée de l'entrée et de la sortie (s)
 
     double end() const { return start + duration; }
     QJsonObject toJson() const;

@@ -4,19 +4,22 @@
 #include "core/Theme.h"
 #include "core/Ui.h"
 #include "tools/editor/ColorWidgets.h"
+#include "tools/editor/Effects.h"
 #include "tools/editor/MediaPool.h"
+#include "tools/editor/TextRenderer.h"
+#include "tools/editor/VisualGalleries.h"
 
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
-#include <QFontComboBox>
 #include <QFormLayout>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QTransform>
 
 #include <cmath>
 #include <algorithm>
@@ -196,10 +199,24 @@ ClipPanel::ClipPanel(QWidget *parent) : QWidget(parent)
     tv->setContentsMargins(0, 0, 0, 0);
     tv->addWidget(section(tr("TRANSITION VERS LE CLIP SUIVANT")));
     m_transition = new QComboBox;
-    for (const TransitionKind &k : transitionKinds())
-        m_transition->addItem(k.label, k.id);
+    m_transition->setMaxVisibleItems(20);
+    {
+        QString category;
+        for (const TransitionKind &k : transitionKinds()) {
+            if (k.category != category) {
+                category = k.category;
+                m_transition->insertSeparator(m_transition->count());
+            }
+            m_transition->addItem(k.category.isEmpty() ? k.label : k.label + QStringLiteral("  ·  ") + k.category, k.id);
+        }
+    }
     tv->addWidget(m_transition);
-    m_transitionDuration = seconds(0.1, 3, 0.1);
+    auto *more = ui::label(tr("Cliquez sur la pastille entre deux clips dans la timeline pour voir toutes les "
+                              "transitions en vignettes animées."),
+                           "Muted");
+    more->setWordWrap(true);
+    tv->addWidget(more);
+    m_transitionDuration = seconds(0.1, 5, 0.1);
     tv->addWidget(row(tr("Durée"), m_transitionDuration));
     m_transitionAll = ui::button(tr("Appliquer à toutes les coupes"), QStringLiteral("blend"));
     tv->addWidget(m_transitionAll);
@@ -286,11 +303,28 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
         edited(QStringLiteral("text"));
     });
 
-    v->addWidget(section(tr("STYLE")));
-    m_font = new QFontComboBox;
+    // ----- Styles prêts à l'emploi -----
+    v->addWidget(section(tr("STYLES")));
+    m_styles = new TextStyleGallery;
+    v->addWidget(m_styles);
+    auto *styleAll = ui::button(tr("Appliquer ce style à tous les textes"), QStringLiteral("sparkles"));
+    v->addWidget(styleAll);
+    connect(m_styles, &TileGallery::picked, this, [this](const QString &id) {
+        const int i = TextStyleGallery::styleIndex(id);
+        if (i < 0)
+            return;
+        text::applyStyle(m_text, text::styles().at(i).look);
+        edited(QStringLiteral("style"));
+        setText(m_text);
+    });
+    connect(styleAll, &QPushButton::clicked, this, [this] { emit styleToAllRequested(m_text); });
+
+    // ----- Police -----
+    v->addWidget(section(tr("POLICE")));
+    m_font = new FontPicker;
     v->addWidget(m_font);
-    connect(m_font, &QFontComboBox::currentFontChanged, this, [this](const QFont &f) {
-        m_text.font = f.family();
+    connect(m_font, &FontPicker::familyPicked, this, [this](const QString &family) {
+        m_text.font = family;
         edited(QStringLiteral("font"));
     });
     auto *styleRow = new QHBoxLayout;
@@ -308,13 +342,9 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
     QFont itf = m_italic->font();
     itf.setItalic(true);
     m_italic->setFont(itf);
-    m_color = new ColorButton(true);
-    m_color->setToolTip(tr("Couleur du texte"));
     styleRow->addWidget(m_bold);
     styleRow->addWidget(m_italic);
     styleRow->addStretch();
-    styleRow->addWidget(ui::label(tr("Couleur"), "Muted"));
-    styleRow->addWidget(m_color);
     v->addLayout(styleRow);
     connect(m_bold, &QToolButton::toggled, this, [this](bool on) {
         m_text.bold = on;
@@ -324,10 +354,6 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
         m_text.italic = on;
         edited(QStringLiteral("italic"));
     });
-    connect(m_color, &ColorButton::colorPicked, this, [this](const QColor &c) {
-        m_text.color = c;
-        edited(QStringLiteral("color"));
-    });
 
     m_size = new SliderRow(tr("Taille"), 2, 30, 8, QStringLiteral(" %"));
     m_size->setToolTips(tr("Hauteur des lettres, en % du petit côté de l'image"));
@@ -336,8 +362,54 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
         m_text.size = value;
         edited(QStringLiteral("size"));
     });
+    m_spacing = new SliderRow(tr("Espacement"), -10, 80, 0, QStringLiteral(" %"));
+    m_spacing->setToolTips(tr("Espace entre les lettres"));
+    v->addWidget(m_spacing);
+    connect(m_spacing, &SliderRow::valueChanged, this, [this](int value) {
+        m_text.letterSpacing = value;
+        edited(QStringLiteral("letterSpacing"));
+    });
 
-    m_outline = new SliderRow(tr("Contour"), 0, 20, 0);
+    // ----- Couleur et dégradé -----
+    v->addWidget(section(tr("COULEUR")));
+    auto *colorRow = new QHBoxLayout;
+    m_color = new ColorButton(true);
+    m_color->setToolTip(tr("Couleur du texte"));
+    m_gradient = new QCheckBox(tr("Dégradé vers"));
+    m_color2 = new ColorButton(true);
+    m_color2->setToolTip(tr("Seconde couleur du dégradé"));
+    colorRow->addWidget(m_color);
+    colorRow->addSpacing(8);
+    colorRow->addWidget(m_gradient);
+    colorRow->addWidget(m_color2);
+    colorRow->addStretch();
+    v->addLayout(colorRow);
+    m_gradientAngle = new SliderRow(tr("Angle du dégradé"), 0, 360, 90, QStringLiteral("°"));
+    v->addWidget(m_gradientAngle);
+    connect(m_color, &ColorButton::colorPicked, this, [this](const QColor &c) {
+        m_text.color = c;
+        edited(QStringLiteral("color"));
+    });
+    connect(m_gradient, &QCheckBox::toggled, this, [this](bool on) {
+        m_text.gradient = on;
+        updateEnabled();
+        edited(QStringLiteral("gradient"));
+    });
+    connect(m_color2, &ColorButton::colorPicked, this, [this](const QColor &c) {
+        m_text.color2 = c;
+        m_text.gradient = true;
+        const QSignalBlocker b(m_gradient);
+        m_gradient->setChecked(true);
+        updateEnabled();
+        edited(QStringLiteral("color2"));
+    });
+    connect(m_gradientAngle, &SliderRow::valueChanged, this, [this](int value) {
+        m_text.gradientAngle = value;
+        edited(QStringLiteral("gradientAngle"));
+    });
+
+    // ----- Contour -----
+    m_outline = new SliderRow(tr("Contour"), 0, 30, 0);
     m_outlineColor = new ColorButton(false);
     auto *outlineRow = new QHBoxLayout;
     outlineRow->addWidget(m_outline, 1);
@@ -352,12 +424,62 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
         edited(QStringLiteral("outlineColor"));
     });
 
+    // ----- Ombre -----
+    v->addWidget(section(tr("OMBRE ET LUEUR")));
+    auto *shadowRow = new QHBoxLayout;
     m_shadow = new QCheckBox(tr("Ombre portée"));
-    v->addWidget(m_shadow);
+    m_shadowColor = new ColorButton(true);
+    shadowRow->addWidget(m_shadow, 1);
+    shadowRow->addWidget(m_shadowColor);
+    v->addLayout(shadowRow);
+    m_shadowBlur = new SliderRow(tr("Douceur"), 0, 100, 0);
+    m_shadowDistance = new SliderRow(tr("Distance"), 0, 40, 8);
+    v->addWidget(m_shadowBlur);
+    v->addWidget(m_shadowDistance);
     connect(m_shadow, &QCheckBox::toggled, this, [this](bool on) {
         m_text.shadow = on;
+        updateEnabled();
         edited(QStringLiteral("shadow"));
     });
+    connect(m_shadowColor, &ColorButton::colorPicked, this, [this](const QColor &c) {
+        m_text.shadowColor = c;
+        edited(QStringLiteral("shadowColor"));
+    });
+    connect(m_shadowBlur, &SliderRow::valueChanged, this, [this](int value) {
+        m_text.shadowBlur = value;
+        edited(QStringLiteral("shadowBlur"));
+    });
+    connect(m_shadowDistance, &SliderRow::valueChanged, this, [this](int value) {
+        m_text.shadowDistance = value;
+        edited(QStringLiteral("shadowDistance"));
+    });
+
+    auto *glowRow = new QHBoxLayout;
+    m_glow = new QCheckBox(tr("Lueur (néon)"));
+    m_glowColor = new ColorButton(false);
+    glowRow->addWidget(m_glow, 1);
+    glowRow->addWidget(m_glowColor);
+    v->addLayout(glowRow);
+    m_glowSize = new SliderRow(tr("Rayonnement"), 0, 100, 40);
+    v->addWidget(m_glowSize);
+    connect(m_glow, &QCheckBox::toggled, this, [this](bool on) {
+        m_text.glow = on;
+        updateEnabled();
+        edited(QStringLiteral("glow"));
+    });
+    connect(m_glowColor, &ColorButton::colorPicked, this, [this](const QColor &c) {
+        m_text.glowColor = c;
+        m_text.glow = true;
+        const QSignalBlocker b(m_glow);
+        m_glow->setChecked(true);
+        updateEnabled();
+        edited(QStringLiteral("glowColor"));
+    });
+    connect(m_glowSize, &SliderRow::valueChanged, this, [this](int value) {
+        m_text.glowSize = value;
+        edited(QStringLiteral("glowSize"));
+    });
+
     auto *bgRow = new QHBoxLayout;
     m_background = new QCheckBox(tr("Fond (étiquette)"));
     m_backgroundColor = new ColorButton(true);
@@ -376,7 +498,8 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
         m_background->setChecked(true);
     });
 
-    v->addWidget(section(tr("POSITION ET ANIMATION")));
+    // ----- Position -----
+    v->addWidget(section(tr("POSITION")));
     auto *pos = new QHBoxLayout;
     pos->setSpacing(4);
     const QList<QPair<QString, double>> places{{tr("Haut"), 0.14}, {tr("Centre"), 0.5}, {tr("Bas"), 0.84}};
@@ -396,17 +519,40 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
     hint->setWordWrap(true);
     v->addWidget(hint);
 
-    m_animation = new QComboBox;
-    m_animation->addItem(tr("Aucune"), int(TextAnimation::None));
-    m_animation->addItem(tr("Fondu"), int(TextAnimation::Fade));
-    m_animation->addItem(tr("Apparition (pop)"), int(TextAnimation::Pop));
-    m_animation->addItem(tr("Glissement vers le haut"), int(TextAnimation::Slide));
-    v->addWidget(row(tr("Animation"), m_animation));
-    connect(m_animation, &QComboBox::currentIndexChanged, this, [this] {
-        m_text.animation = TextAnimation(m_animation->currentData().toInt());
-        edited(QStringLiteral("animation"));
+    // ----- Animations -----
+    v->addWidget(section(tr("ANIMATIONS")));
+    m_animIn = new QComboBox;
+    m_animOut = new QComboBox;
+    for (const TextAnimationKind &k : textAnimations()) {
+        m_animIn->addItem(k.label, int(k.id));
+        m_animOut->addItem(k.label, int(k.id));
+    }
+    m_loop = new QComboBox;
+    for (const TextLoopKind &k : textLoops())
+        m_loop->addItem(k.label, int(k.id));
+    m_animDuration = seconds(0.1, 5, 0.1);
+    v->addWidget(row(tr("Entrée"), m_animIn));
+    v->addWidget(row(tr("Sortie"), m_animOut));
+    v->addWidget(row(tr("En boucle"), m_loop));
+    v->addWidget(row(tr("Durée de l'entrée / sortie"), m_animDuration));
+    connect(m_animIn, &QComboBox::currentIndexChanged, this, [this] {
+        m_text.animationIn = TextAnimation(m_animIn->currentData().toInt());
+        edited(QStringLiteral("animationIn"));
+    });
+    connect(m_animOut, &QComboBox::currentIndexChanged, this, [this] {
+        m_text.animationOut = TextAnimation(m_animOut->currentData().toInt());
+        edited(QStringLiteral("animationOut"));
+    });
+    connect(m_loop, &QComboBox::currentIndexChanged, this, [this] {
+        m_text.loop = TextLoop(m_loop->currentData().toInt());
+        edited(QStringLiteral("loop"));
+    });
+    connect(m_animDuration, &QDoubleSpinBox::valueChanged, this, [this](double d) {
+        m_text.animationDuration = d;
+        edited(QStringLiteral("animationDuration"));
     });
 
+    v->addWidget(section(tr("MINUTAGE")));
     m_start = seconds(0, 36000);
     m_duration = seconds(0.1, 36000);
     v->addWidget(row(tr("Début"), m_start));
@@ -422,27 +568,53 @@ TextPanel::TextPanel(QWidget *parent) : QWidget(parent)
     v->addStretch();
 }
 
+void TextPanel::updateEnabled()
+{
+    m_color2->setEnabled(m_text.gradient);
+    m_gradientAngle->setEnabled(m_text.gradient);
+    m_shadowColor->setEnabled(m_text.shadow);
+    m_shadowBlur->setEnabled(m_text.shadow);
+    m_shadowDistance->setEnabled(m_text.shadow);
+    m_glowColor->setEnabled(m_text.glow);
+    m_glowSize->setEnabled(m_text.glow);
+}
+
 void TextPanel::setText(const TextClip &text)
 {
     const bool sameClip = text.id == m_text.id;
     m_text = text;
     const QSignalBlocker b1(m_edit), b2(m_font), b3(m_bold), b4(m_italic), b5(m_shadow), b6(m_background),
-        b7(m_animation), b8(m_start), b9(m_duration);
+        b7(m_animIn), b8(m_start), b9(m_duration), b10(m_animOut), b11(m_loop), b12(m_animDuration), b13(m_gradient),
+        b14(m_glow);
     if (!sameClip || m_edit->toPlainText() != text.text)
         m_edit->setPlainText(text.text);
-    m_font->setCurrentFont(text.font.isEmpty() ? QFont() : QFont(text.font));
+    m_font->setFamily(text.font);
     m_bold->setChecked(text.bold);
     m_italic->setChecked(text.italic);
-    m_color->setColor(text.color);
     m_size->setValue(int(std::lround(text.size)));
+    m_spacing->setValue(int(std::lround(text.letterSpacing)));
+    m_color->setColor(text.color);
+    m_gradient->setChecked(text.gradient);
+    m_color2->setColor(text.color2);
+    m_gradientAngle->setValue(int(std::lround(text.gradientAngle)));
     m_outline->setValue(int(std::lround(text.outline)));
     m_outlineColor->setColor(text.outlineColor);
     m_shadow->setChecked(text.shadow);
+    m_shadowColor->setColor(text.shadowColor);
+    m_shadowBlur->setValue(int(std::lround(text.shadowBlur)));
+    m_shadowDistance->setValue(int(std::lround(text.shadowDistance)));
+    m_glow->setChecked(text.glow);
+    m_glowColor->setColor(text.glowColor);
+    m_glowSize->setValue(int(std::lround(text.glowSize)));
     m_background->setChecked(text.background);
     m_backgroundColor->setColor(text.backgroundColor);
-    m_animation->setCurrentIndex(std::max(0, m_animation->findData(int(text.animation))));
+    m_animIn->setCurrentIndex(std::max(0, m_animIn->findData(int(text.animationIn))));
+    m_animOut->setCurrentIndex(std::max(0, m_animOut->findData(int(text.animationOut))));
+    m_loop->setCurrentIndex(std::max(0, m_loop->findData(int(text.loop))));
+    m_animDuration->setValue(text.animationDuration);
     m_start->setValue(text.start);
     m_duration->setValue(text.duration);
+    updateEnabled();
 }
 
 void TextPanel::focusEditor()
@@ -454,6 +626,151 @@ void TextPanel::focusEditor()
 void TextPanel::edited(const QString &key)
 {
     emit textEdited(m_text, key);
+}
+
+// ---------------------------------------------------------------------------
+// EffectsPanel
+// ---------------------------------------------------------------------------
+
+EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
+{
+    auto *v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(4);
+    v->addWidget(section(tr("EFFETS APPLIQUÉS")));
+    m_empty = ui::label(tr("Aucun effet. Choisissez-en un ci-dessous : il s'applique au clip entier, "
+                           "avec aperçu en direct."),
+                        "Muted");
+    m_empty->setWordWrap(true);
+    v->addWidget(m_empty);
+    m_listBox = new QWidget;
+    m_list = new QVBoxLayout(m_listBox);
+    m_list->setContentsMargins(0, 0, 0, 0);
+    m_list->setSpacing(2);
+    v->addWidget(m_listBox);
+    auto *actions = new QHBoxLayout;
+    m_applyAll = ui::button(tr("À tous les clips"), QStringLiteral("copy"));
+    m_applyAll->setToolTip(tr("Copier ces effets sur tous les clips de la timeline"));
+    m_clear = ui::button(tr("Tout retirer"), QStringLiteral("x"));
+    actions->addWidget(m_applyAll);
+    actions->addWidget(m_clear);
+    actions->addStretch();
+    v->addLayout(actions);
+    connect(m_applyAll, &QPushButton::clicked, this, &EffectsPanel::applyToAllRequested);
+    connect(m_clear, &QPushButton::clicked, this, [this] {
+        m_effects.clear();
+        rebuildList();
+        emitEdit(QStringLiteral("clear"));
+    });
+
+    v->addWidget(section(tr("AJOUTER UN EFFET")));
+    auto *hint = ui::label(tr("Survolez une vignette pour voir l'effet animé ; cliquez pour l'ajouter ou le retirer."),
+                           "Muted");
+    hint->setWordWrap(true);
+    v->addWidget(hint);
+    m_gallery = new EffectGallery;
+    v->addWidget(m_gallery);
+    connect(m_gallery, &TileGallery::picked, this, [this](const QString &id) {
+        for (int i = 0; i < m_effects.size(); ++i) {
+            if (m_effects.at(i).id == id) {
+                m_effects.removeAt(i);
+                rebuildList();
+                emitEdit(QStringLiteral("remove"));
+                return;
+            }
+        }
+        const EffectKind *k = effectKind(id);
+        m_effects.append({id, k ? k->defaultAmount : 50});
+        rebuildList();
+        emitEdit(QStringLiteral("add"));
+    });
+    v->addStretch();
+}
+
+void EffectsPanel::setClip(const VideoClip &clip)
+{
+    const bool same = clip.id == m_clipId && clip.effects == m_effects;
+    m_clipId = clip.id;
+    m_effects = clip.effects;
+    if (!same)
+        rebuildList();
+}
+
+void EffectsPanel::setSourceImage(const QImage &image)
+{
+    m_gallery->setSource(image);
+}
+
+void EffectsPanel::rebuildList()
+{
+    while (QLayoutItem *item = m_list->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    QStringList ids;
+    for (int i = 0; i < m_effects.size(); ++i) {
+        const ClipEffect &e = m_effects.at(i);
+        ids << e.id;
+        const EffectKind *k = effectKind(e.id);
+        auto *rowW = new QWidget;
+        auto *h = new QHBoxLayout(rowW);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(2);
+        if (k && k->hasAmount) {
+            auto *slider = new SliderRow(k->label, 0, 100, int(k->defaultAmount));
+            slider->setValue(int(std::lround(e.amount)));
+            slider->setToolTips(k->description);
+            h->addWidget(slider, 1);
+            connect(slider, &SliderRow::valueChanged, this, [this, i](int value) {
+                if (i < m_effects.size()) {
+                    m_effects[i].amount = value;
+                    emitEdit(QStringLiteral("amount%1").arg(i));
+                }
+            });
+        } else {
+            auto *l = ui::label(k ? k->label : e.id);
+            l->setToolTip(k ? k->description : QString());
+            h->addWidget(l, 1);
+        }
+        if (i == 0) {
+            h->addSpacing(34); // aligne les curseurs avec ceux des lignes suivantes
+        } else {
+            auto *up = ui::iconButton(QStringLiteral("arrow-right"), tr("Appliquer plus tôt"));
+            up->setIcon(QIcon(icons::pixmap(QStringLiteral("arrow-right"), theme::text, 16)
+                                  .transformed(QTransform().rotate(-90))));
+            h->addWidget(up, 0, Qt::AlignBottom);
+            connect(up, &QPushButton::clicked, this, [this, i] {
+                if (i > 0 && i < m_effects.size()) {
+                    m_effects.swapItemsAt(i, i - 1);
+                    QMetaObject::invokeMethod(this, [this] { rebuildList(); }, Qt::QueuedConnection);
+                    emitEdit(QStringLiteral("order"));
+                }
+            });
+        }
+        auto *remove = ui::iconButton(QStringLiteral("x"), tr("Retirer l'effet"));
+        h->addWidget(remove, 0, Qt::AlignBottom);
+        connect(remove, &QPushButton::clicked, this, [this, i] {
+            if (i < m_effects.size()) {
+                m_effects.removeAt(i);
+                QMetaObject::invokeMethod(this, [this] { rebuildList(); }, Qt::QueuedConnection);
+                emitEdit(QStringLiteral("remove"));
+            }
+        });
+        m_list->addWidget(rowW);
+    }
+    m_empty->setVisible(m_effects.isEmpty());
+    m_applyAll->setEnabled(!m_effects.isEmpty());
+    m_clear->setEnabled(!m_effects.isEmpty());
+    m_gallery->setSelected(ids);
+}
+
+void EffectsPanel::emitEdit(const QString &key)
+{
+    QStringList ids;
+    for (const ClipEffect &e : m_effects)
+        ids << e.id;
+    m_gallery->setSelected(ids);
+    emit effectsEdited(m_effects, key);
 }
 
 // ---------------------------------------------------------------------------
@@ -540,36 +857,45 @@ TransitionPanel::TransitionPanel(QWidget *parent) : QWidget(parent)
     v->setSpacing(6);
     v->addWidget(ui::label(tr("Transition"), "SectionTitle"));
     auto *intro = ui::label(tr("Effet de passage entre deux clips. Les deux clips se chevauchent pendant la "
-                               "transition, la vidéo raccourcit d'autant."),
+                               "transition, la vidéo raccourcit d'autant. Survolez une vignette pour la voir."),
                             "Muted");
     intro->setWordWrap(true);
     v->addWidget(intro);
-    m_type = new QComboBox;
-    for (const TransitionKind &k : transitionKinds())
-        m_type->addItem(k.label, k.id);
-    v->addWidget(m_type);
-    m_duration = seconds(0.1, 3, 0.1);
+    m_current = ui::label(QString());
+    m_current->setWordWrap(true);
+    v->addWidget(m_current);
+    m_duration = seconds(0.1, 5, 0.1);
     v->addWidget(row(tr("Durée"), m_duration));
     m_note = ui::label(QString(), "Muted");
     m_note->setWordWrap(true);
     v->addWidget(m_note);
     auto *all = ui::button(tr("Appliquer à toutes les coupes"), QStringLiteral("blend"));
     v->addWidget(all);
+    m_gallery = new TransitionGallery;
+    v->addWidget(m_gallery);
     v->addStretch();
-    auto emitEdit = [this] {
-        m_duration->setEnabled(!m_type->currentData().toString().isEmpty());
-        emit transitionEdited(m_type->currentData().toString(), m_duration->value());
-    };
-    connect(m_type, &QComboBox::currentIndexChanged, this, emitEdit);
-    connect(m_duration, &QDoubleSpinBox::valueChanged, this, emitEdit);
-    connect(all, &QPushButton::clicked, this,
-            [this] { emit transitionToAllRequested(m_type->currentData().toString(), m_duration->value()); });
+    connect(m_gallery, &TileGallery::picked, this, [this](const QString &id) {
+        m_type = id;
+        m_gallery->setSelected({id});
+        emitEdit();
+    });
+    connect(m_duration, &QDoubleSpinBox::valueChanged, this, &TransitionPanel::emitEdit);
+    connect(all, &QPushButton::clicked, this, [this] { emit transitionToAllRequested(m_type, m_duration->value()); });
+}
+
+void TransitionPanel::emitEdit()
+{
+    m_duration->setEnabled(!m_type.isEmpty());
+    m_current->setText(tr("Transition choisie : <b>%1</b>").arg(transitionLabel(m_type).toHtmlEscaped()));
+    emit transitionEdited(m_type, m_duration->value());
 }
 
 void TransitionPanel::setClip(const VideoClip &clip, double effective)
 {
-    const QSignalBlocker b1(m_type), b2(m_duration);
-    m_type->setCurrentIndex(std::max(0, m_type->findData(clip.transition)));
+    const QSignalBlocker b2(m_duration);
+    m_type = clip.transition;
+    m_gallery->setSelected({clip.transition});
+    m_current->setText(tr("Transition choisie : <b>%1</b>").arg(transitionLabel(m_type).toHtmlEscaped()));
     m_duration->setValue(clip.transitionDuration);
     m_duration->setEnabled(!clip.transition.isEmpty());
     if (!clip.transition.isEmpty() && effective + 1e-3 < clip.transitionDuration)

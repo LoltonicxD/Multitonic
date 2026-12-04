@@ -5,6 +5,8 @@
 #include "core/Format.h"
 #include "core/Ui.h"
 #include "tools/editor/ColorPanel.h"
+#include "tools/editor/Effects.h"
+#include "tools/editor/TextRenderer.h"
 #include "tools/editor/ExportDialog.h"
 #include "tools/editor/InspectorPanels.h"
 #include "tools/editor/MediaPool.h"
@@ -206,6 +208,8 @@ EditorPage::EditorPage(QWidget *parent)
         m_preview->setMessage(QString());
         if (!m_engine->isPlaying() && m_selection.type == Selection::Video && m_clipTabs->currentIndex() == 1)
             m_colorPanel->setSourceImage(m_engine->rawFrame(m_selection.id));
+        if (!m_engine->isPlaying() && m_selection.type == Selection::Video && m_clipTabs->currentIndex() == 2)
+            updateEffectThumbnails();
     });
     connect(m_engine, &PreviewEngine::positionChanged, this, [this](double t) {
         m_timeline->setPosition(t, m_engine->isPlaying());
@@ -411,11 +415,15 @@ QWidget *EditorPage::buildInspector()
     m_textPanel = new TextPanel;
     m_audioPanel = new AudioPanel;
     m_transitionPanel = new TransitionPanel;
+    m_effectsPanel = new EffectsPanel;
 
     m_clipTabs = new QTabWidget;
     m_clipTabs->setDocumentMode(true);
+    m_clipTabs->setUsesScrollButtons(false);
+    m_clipTabs->setIconSize(QSize(14, 14));
     m_clipTabs->addTab(scrollable(m_clipPanel), icons::icon("sliders", theme::text), tr("Montage"));
     m_clipTabs->addTab(scrollable(m_colorPanel), icons::icon("palette", theme::text), tr("Couleur"));
+    m_clipTabs->addTab(scrollable(m_effectsPanel), icons::icon("sparkles", theme::text), tr("Effets"));
 
     m_inspector->addWidget(scrollable(m_projectPanel));   // 0
     m_inspector->addWidget(m_clipTabs);                   // 1
@@ -427,6 +435,8 @@ QWidget *EditorPage::buildInspector()
         QSettings().setValue("editor/clipTab", i);
         if (i == 1 && m_selection.type == Selection::Video)
             m_colorPanel->setSourceImage(m_engine->rawFrame(m_selection.id));
+        if (i == 2 && m_selection.type == Selection::Video)
+            updateEffectThumbnails();
     });
     m_clipTabs->setCurrentIndex(QSettings().value("editor/clipTab", 0).toInt());
 
@@ -501,7 +511,37 @@ QWidget *EditorPage::buildInspector()
         emit AppEvents::instance()->statusMessage(tr("Couleur appliquée aux %n clips.", nullptr, int(m_project.video.size())));
     });
 
+    // Effets
+    connect(m_effectsPanel, &EffectsPanel::effectsEdited, this, [this](const QVector<ClipEffect> &fx, const QString &key) {
+        const int i = m_project.indexOfVideo(m_selection.id);
+        if (i < 0 || m_selection.type != Selection::Video)
+            return;
+        checkpoint(QStringLiteral("effects:") + key + ':' + m_selection.id);
+        m_project.video[i].effects = fx;
+        commit();
+    });
+    connect(m_effectsPanel, &EffectsPanel::applyToAllRequested, this, [this] {
+        const int i = m_project.indexOfVideo(m_selection.id);
+        if (i < 0)
+            return;
+        checkpoint();
+        const QVector<ClipEffect> fx = m_project.video[i].effects;
+        for (VideoClip &c : m_project.video)
+            c.effects = fx;
+        commit();
+        emit AppEvents::instance()->statusMessage(tr("Effets appliqués aux %n clips.", nullptr, int(m_project.video.size())));
+    });
+
     // Texte
+    connect(m_textPanel, &TextPanel::styleToAllRequested, this, [this](const TextClip &style) {
+        if (m_project.texts.isEmpty())
+            return;
+        checkpoint();
+        for (TextClip &t : m_project.texts)
+            text::applyStyle(t, style);
+        commit();
+        emit AppEvents::instance()->statusMessage(tr("Style appliqué aux %n textes.", nullptr, int(m_project.texts.size())));
+    });
     connect(m_textPanel, &TextPanel::textEdited, this, [this](const TextClip &t, const QString &key) {
         const int i = m_project.indexOfText(t.id);
         if (i < 0)
@@ -732,6 +772,21 @@ void EditorPage::refresh()
     refreshTitle();
 }
 
+void EditorPage::updateEffectThumbnails()
+{
+    if (m_selection.type != Selection::Video)
+        return;
+    const QImage raw = m_engine->rawFrame(m_selection.id);
+    if (raw.isNull() || raw.cacheKey() == m_effectThumbKey)
+        return;
+    m_effectThumbKey = raw.cacheKey();
+    QImage img = raw.convertToFormat(QImage::Format_RGBX8888);
+    const int i = m_project.indexOfVideo(m_selection.id);
+    if (i >= 0)
+        PreviewEngine::applyGrade(img, m_project.video.at(i).color);
+    m_effectsPanel->setSourceImage(img);
+}
+
 void EditorPage::refreshInspector()
 {
     switch (m_selection.type) {
@@ -740,6 +795,7 @@ void EditorPage::refreshInspector()
         const VideoClip &c = m_project.video.at(i);
         m_clipPanel->setClip(c, m_media->entry(c.path), i == m_project.video.size() - 1);
         m_colorPanel->setGrade(c.color);
+        m_effectsPanel->setClip(c);
         m_inspector->setCurrentIndex(1);
         break;
     }
@@ -1226,10 +1282,19 @@ void EditorPage::showContextMenu(const Selection &s, const QPoint &globalPos, do
             const int i = m_project.indexOfVideo(s.id);
             auto *color = menu.addAction(icons::icon("palette"), tr("Couleur…"));
             connect(color, &QAction::triggered, this, [this] { m_clipTabs->setCurrentIndex(1); });
+            auto *fxAction = menu.addAction(icons::icon("sparkles"), tr("Effets…"));
+            connect(fxAction, &QAction::triggered, this, [this] { m_clipTabs->setCurrentIndex(2); });
             if (i >= 0 && i + 1 < m_project.video.size()) {
                 QMenu *tm = menu.addMenu(icons::icon("blend"), tr("Transition vers le suivant"));
+                QHash<QString, QMenu *> sub;
                 for (const TransitionKind &k : transitionKinds()) {
-                    QAction *a = tm->addAction(k.label);
+                    QMenu *target = tm;
+                    if (!k.category.isEmpty()) {
+                        if (!sub.contains(k.category))
+                            sub.insert(k.category, tm->addMenu(k.category));
+                        target = sub.value(k.category);
+                    }
+                    QAction *a = target->addAction(k.label);
                     a->setCheckable(true);
                     a->setChecked(m_project.video[i].transition == k.id);
                     connect(a, &QAction::triggered, this, [this, id = s.id, kind = k.id] {
