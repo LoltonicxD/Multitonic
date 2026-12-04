@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.9.0
+    VERSION 0.9.1
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 

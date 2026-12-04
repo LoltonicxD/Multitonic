@@ -5,6 +5,7 @@
 #include "tools/converter/ConversionRunner.h"
 #include "tools/converter/ConversionSettings.h"
 
+#include <QDateTime>
 #include <QtTest>
 
 using namespace mt;
@@ -220,6 +221,26 @@ private slots:
         QCOMPARE(r.version, QStringLiteral("0.3.0"));
         QCOMPARE(r.installerUrl, QStringLiteral("https://x/setup"));
         QCOMPARE(r.installerSize, qint64(42));
+    }
+
+    void parsesReleaseRedirect()
+    {
+        // Repli quand l'API GitHub refuse : la page « releases/latest » redirige vers le tag.
+        const Updater::Release r = Updater::releaseFromLatestUrl(
+            QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases/tag/v0.9.1"));
+        QCOMPARE(r.version, QStringLiteral("0.9.1"));
+        QCOMPARE(r.installerUrl,
+                 QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases/download/v0.9.1/Multitonic-Setup.exe"));
+        QCOMPARE(r.pageUrl, QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases/tag/v0.9.1"));
+        // Pas encore de release : redirection vers la liste.
+        QVERIFY(Updater::releaseFromLatestUrl(QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases"))
+                    .version.isEmpty());
+        // Messages lisibles, jamais un « server replied: » vide.
+        const QString limited = Updater::describeError(403, QString(), "0",
+                                                       QByteArray::number(QDateTime::currentSecsSinceEpoch() + 600));
+        QVERIFY(limited.contains(QStringLiteral("10 minute")));
+        QVERIFY(Updater::describeError(503, QString()).contains(QStringLiteral("503")));
+        QVERIFY(Updater::describeError(403, QString()).contains(QStringLiteral("403")));
     }
 
     void styleSheetsHaveNoUnresolvedVariables()

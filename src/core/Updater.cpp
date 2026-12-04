@@ -12,6 +12,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
@@ -27,6 +28,9 @@ QNetworkRequest githubRequest(const QUrl &url)
                   QStringLiteral("Multitonic/%1").arg(Updater::currentVersion()));
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    // HTTP/1.1 : en HTTP/2 le serveur n'envoie pas de libellé d'erreur, et Qt affichait alors
+    // « server replied: » sans rien derrière.
+    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setTransferTimeout(30000);
     return req;
 }
@@ -96,6 +100,38 @@ Updater::Release Updater::parseRelease(const QByteArray &json)
     return r;
 }
 
+Updater::Release Updater::releaseFromLatestUrl(const QString &url)
+{
+    Release r;
+    static const QRegularExpression re(QStringLiteral("/releases/tag/([^/?#]+)"));
+    const auto m = re.match(url);
+    if (!m.hasMatch())
+        return r;
+    const QString tag = QUrl::fromPercentEncoding(m.captured(1).toUtf8());
+    r.version = tag.startsWith('v', Qt::CaseInsensitive) ? tag.mid(1) : tag;
+    r.pageUrl = QStringLiteral("https://github.com/%1/releases/tag/%2").arg(repository(), tag);
+    r.installerUrl =
+        QStringLiteral("https://github.com/%1/releases/download/%2/Multitonic-Setup.exe").arg(repository(), tag);
+    return r;
+}
+
+QString Updater::describeError(int httpStatus, const QString &errorString, const QByteArray &rateRemaining,
+                               const QByteArray &rateReset)
+{
+    if ((httpStatus == 403 || httpStatus == 429) && rateRemaining == "0") {
+        const qint64 reset = rateReset.toLongLong();
+        const qint64 minutes = reset > 0 ? qMax<qint64>(1, (reset - QDateTime::currentSecsSinceEpoch() + 59) / 60) : 0;
+        return minutes > 0 ? tr("GitHub limite le nombre de vérifications depuis votre connexion. Réessayez dans "
+                                "%n minute(s).", nullptr, int(minutes))
+                           : tr("GitHub limite le nombre de vérifications depuis votre connexion. Réessayez plus tard.");
+    }
+    if (httpStatus >= 500)
+        return tr("GitHub est momentanément indisponible (erreur %1). Réessayez plus tard.").arg(httpStatus);
+    if (httpStatus >= 400)
+        return tr("GitHub a refusé la demande (erreur %1).").arg(httpStatus);
+    return tr("Impossible de joindre GitHub : %1").arg(errorString);
+}
+
 bool Updater::autoCheck() const
 {
     return QSettings().value("updates/autoCheck", true).toBool();
@@ -137,21 +173,61 @@ void Updater::check(bool silent)
     QNetworkReply *reply = network()->get(githubRequest(url));
     connect(reply, &QNetworkReply::finished, this, [this, reply, silent] {
         reply->deleteLater();
-        m_checking = false;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() == QNetworkReply::NoError) {
+            const Release r = parseRelease(reply->readAll());
+            if (!r.version.isEmpty()) {
+                finishCheck(r, silent);
+                return;
+            }
+        }
+        // L'API a échoué (limite de 60 requêtes par heure et par adresse IP, réseau filtré,
+        // réponse illisible…) : on passe par la page publique des releases, sans limite.
+        checkViaWebsite(silent, describeError(status, reply->errorString(), reply->rawHeader("X-RateLimit-Remaining"),
+                                              reply->rawHeader("X-RateLimit-Reset")));
+    });
+}
+
+void Updater::checkViaWebsite(bool silent, const QString &apiError)
+{
+    QNetworkRequest req = githubRequest(
+        QUrl(QStringLiteral("https://github.com/%1/releases/latest").arg(repository())));
+    req.setRawHeader("Accept", "text/html");
+    // On lit nous-mêmes la redirection : elle donne le numéro de la dernière version.
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    QNetworkReply *reply = network()->head(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, silent, apiError] {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QUrl target = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+        if (status >= 300 && status < 400 && target.isValid()) {
+            const Release r = releaseFromLatestUrl(reply->url().resolved(target).toString());
+            if (!r.version.isEmpty()) {
+                finishCheck(r, silent);
+                return;
+            }
+            // Redirection vers la liste des releases : rien n'est encore publié.
+            m_checking = false;
+            m_latest = {};
+            emit checkFinished(false, tr("Aucune version publiée pour le moment."), silent);
+            return;
+        }
+        m_checking = false;
         if (status == 404) {
             m_latest = {};
             emit checkFinished(false, tr("Aucune version publiée pour le moment."), silent);
             return;
         }
-        if (reply->error() != QNetworkReply::NoError) {
-            emit checkFinished(false, tr("Impossible de joindre GitHub : %1").arg(reply->errorString()), silent);
-            return;
-        }
-        m_latest = parseRelease(reply->readAll());
-        QSettings().setValue("updates/lastCheck", QDateTime::currentDateTime());
-        emit checkFinished(updateAvailable(), {}, silent);
+        emit checkFinished(false, apiError, silent);
     });
+}
+
+void Updater::finishCheck(const Release &r, bool silent)
+{
+    m_checking = false;
+    m_latest = r;
+    QSettings().setValue("updates/lastCheck", QDateTime::currentDateTime());
+    emit checkFinished(updateAvailable(), {}, silent);
 }
 
 void Updater::downloadAndInstall()
