@@ -12,10 +12,15 @@ class QFontComboBox;
 class QLabel;
 class QPlainTextEdit;
 class QToolButton;
+class QVBoxLayout;
 
 namespace mt::editor {
 
+class EffectGallery;
+class FontPicker;
 class SliderRow;
+class TextStyleGallery;
+class TransitionGallery;
 struct MediaEntry;
 
 // Bouton affichant une couleur ; un clic ouvre le sélecteur.
@@ -77,19 +82,50 @@ signals:
     void textEdited(const mt::editor::TextClip &text, const QString &key);
     void deleteRequested();
     void duplicateRequested();
+    void styleToAllRequested(const mt::editor::TextClip &style);
 
 private:
     void edited(const QString &key);
+    void updateEnabled();
 
     TextClip m_text;
     QPlainTextEdit *m_edit;
-    QFontComboBox *m_font;
-    SliderRow *m_size, *m_outline;
-    ColorButton *m_color, *m_outlineColor, *m_backgroundColor;
+    TextStyleGallery *m_styles;
+    FontPicker *m_font;
+    SliderRow *m_size, *m_spacing, *m_outline, *m_gradientAngle, *m_shadowBlur, *m_shadowDistance, *m_glowSize;
+    ColorButton *m_color, *m_color2, *m_outlineColor, *m_backgroundColor, *m_shadowColor, *m_glowColor;
     QToolButton *m_bold, *m_italic;
-    QCheckBox *m_shadow, *m_background;
-    QComboBox *m_animation;
-    QDoubleSpinBox *m_start, *m_duration;
+    QCheckBox *m_gradient, *m_shadow, *m_glow, *m_background;
+    QComboBox *m_animIn, *m_animOut, *m_loop;
+    QDoubleSpinBox *m_start, *m_duration, *m_animDuration;
+};
+
+// Effets visuels d'un clip : effets appliqués (avec intensité) et galerie pour en ajouter.
+class EffectsPanel : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit EffectsPanel(QWidget *parent = nullptr);
+    void setClip(const VideoClip &clip);
+    // Image du clip pour les vignettes de la galerie.
+    void setSourceImage(const QImage &image);
+    EffectGallery *gallery() const { return m_gallery; }
+
+signals:
+    void effectsEdited(const QVector<mt::editor::ClipEffect> &effects, const QString &key);
+    void applyToAllRequested();
+
+private:
+    void rebuildList();
+    void emitEdit(const QString &key);
+
+    QString m_clipId;
+    QVector<ClipEffect> m_effects;
+    QWidget *m_listBox;
+    QVBoxLayout *m_list;
+    QLabel *m_empty;
+    QPushButton *m_applyAll, *m_clear;
+    EffectGallery *m_gallery;
 };
 
 class AudioPanel : public QWidget
@@ -125,9 +161,12 @@ signals:
     void transitionToAllRequested(const QString &type, double duration);
 
 private:
-    QComboBox *m_type;
+    void emitEdit();
+
+    QString m_type;
+    TransitionGallery *m_gallery;
     QDoubleSpinBox *m_duration;
-    QLabel *m_note;
+    QLabel *m_note, *m_current;
 };
 
 // Réglages du projet (sans sélection).

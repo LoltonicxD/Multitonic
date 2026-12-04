@@ -834,6 +834,8 @@ void TimelineWidget::paintVideoClip(QPainter &p, const EditProject &proj, int i,
         badges << QStringLiteral("%1×").arg(QLocale().toString(c.speed, 'g', 3));
     if (!c.color.isIdentity())
         badges << QStringLiteral("◐");
+    if (!c.effects.isEmpty())
+        badges << QStringLiteral("FX %1").arg(c.effects.size());
     const bool silent = c.muted || (c.kind != MediaKind::Image && !c.hasAudio);
     const QString name = QFileInfo(c.path).completeBaseName();
     const QString label = fmt::duration(c.length()) + QStringLiteral("  ") + name;

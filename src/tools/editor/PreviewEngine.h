@@ -105,8 +105,6 @@ private:
     void startPlayback();
     void stopStreams();
     void compose(double t, const QHash<QString, QImage> &frames);
-    void drawTransition(class QPainter &p, const QImage &a, const QImage &b, double progress,
-                        const QString &type) const;
     QString videoSignature() const;
     QString audioSignature() const;
 

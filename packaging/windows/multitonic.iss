@@ -3,7 +3,7 @@
 ; Attend l'application déployée dans dist\Multitonic (exe + DLL Qt + ffmpeg).
 
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "0.7.0"
 #endif
 
 [Setup]

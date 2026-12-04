@@ -3,8 +3,11 @@
 #include "tools/editor/ColorGrade.h"
 #include "tools/editor/ColorLut.h"
 #include "tools/editor/EditProject.h"
+#include "tools/editor/Effects.h"
+#include "tools/editor/Fonts.h"
 #include "tools/editor/RenderGraph.h"
 #include "tools/editor/TextRenderer.h"
+#include "tools/editor/Transitions.h"
 
 #include <QJsonDocument>
 #include <QProcess>
@@ -46,6 +49,34 @@ bool runFfmpeg(const QStringList &args, QByteArray *out = nullptr, const QString
     if (p.exitCode() != 0)
         qWarning().noquote() << p.readAllStandardError().right(2000);
     return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+double meanDiff(const QImage &a0, const QImage &b0)
+{
+    const QImage a = a0.convertToFormat(QImage::Format_RGB888), b = b0.convertToFormat(QImage::Format_RGB888);
+    if (a.size() != b.size())
+        return 255;
+    double sum = 0;
+    for (int y = 0; y < a.height(); ++y) {
+        const uchar *pa = a.constScanLine(y), *pb = b.constScanLine(y);
+        for (int x = 0; x < a.width() * 3; ++x)
+            sum += std::abs(pa[x] - pb[x]);
+    }
+    return sum / (a.width() * a.height() * 3.0);
+}
+
+// Image de test colorée, avec des détails (pour les effets et les transitions).
+QImage testImage(const QSize &size, int variant = 0)
+{
+    QImage img(size, QImage::Format_RGBX8888);
+    for (int y = 0; y < size.height(); ++y)
+        for (int x = 0; x < size.width(); ++x) {
+            const int r = (x * 255 / size.width() + variant * 90) % 256;
+            const int g = (y * 255 / size.height() + variant * 40) % 256;
+            const int b = ((x / 12 + y / 12) % 2) ? 200 : 40;
+            img.setPixel(x, y, qRgb(r, g, b));
+        }
+    return img;
 }
 
 MediaInfo probe(const QString &file)
@@ -255,8 +286,14 @@ private slots:
         TextClip t;
         t.id = "t";
         t.text = "Bonjour\nle monde";
-        t.animation = TextAnimation::Pop;
+        t.animationIn = TextAnimation::Typewriter;
+        t.animationOut = TextAnimation::Spin;
+        t.loop = TextLoop::Wave;
+        t.gradient = true;
+        t.glow = true;
+        t.letterSpacing = 12;
         p.texts << t;
+        p.video[0].effects << ClipEffect{"glitch", 70} << ClipEffect{"vignette", 30};
         AudioClip a;
         a.id = "a";
         a.path = "/m.mp3";
@@ -347,6 +384,247 @@ private slots:
         QVERIFY(opaque > 100);
         QVERIFY(text::isAnimatedAt(t, 0.1));
         QVERIFY(!text::isAnimatedAt(t, 1.5));
+    }
+
+    // ----- Transitions, effets, textes -----
+
+    void transitionCatalogIsComplete()
+    {
+        QVERIFY(transitionKinds().size() >= 50);
+        QVERIFY(transitionKinds().first().id.isEmpty());
+        QSet<QString> ids;
+        for (const TransitionKind &k : transitionKinds()) {
+            QVERIFY2(!ids.contains(k.id), qPrintable(k.id));
+            ids.insert(k.id);
+            QVERIFY(k.id.isEmpty() || !k.category.isEmpty());
+        }
+        QCOMPARE(transitionCategories().size(), 5);
+        QVERIFY(isKnownTransition("hlwind") && !isKnownTransition("inconnue"));
+    }
+
+    void transitionsStartOnAAndEndOnB()
+    {
+        const QSize size(160, 90);
+        const QImage a = testImage(size, 0), b = testImage(size, 1);
+        for (const TransitionKind &k : transitionKinds()) {
+            if (k.id.isEmpty())
+                continue;
+            const QImage start = transitions::render(a, b, 0, k.id);
+            const QImage end = transitions::render(a, b, 1, k.id);
+            const QImage mid = transitions::render(a, b, 0.5, k.id);
+            QCOMPARE(start.size(), size);
+            // L'horloge (« radial ») de FFmpeg laisse un petit secteur de A à la fin, comme à l'export.
+            const double tolerance = k.id == QLatin1String("radial") ? 20 : 3;
+            QVERIFY2(meanDiff(start, a) < tolerance, qPrintable(k.id + " début"));
+            QVERIFY2(meanDiff(end, b) < tolerance, qPrintable(k.id + " fin"));
+            QVERIFY2(meanDiff(mid, a) > 1 || meanDiff(mid, b) > 1, qPrintable(k.id + " milieu"));
+        }
+    }
+
+    void transitionsAreAcceptedByFfmpeg()
+    {
+        if (!ffmpeg::isAvailable())
+            QSKIP("FFmpeg absent");
+        for (const TransitionKind &k : transitionKinds()) {
+            if (k.id.isEmpty())
+                continue;
+            const QString graph = QStringLiteral("[0:v][1:v]xfade=transition=%1:duration=0.2:offset=0.1").arg(k.id);
+            QVERIFY2(runFfmpeg({"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                                "testsrc=size=64x36:rate=10:duration=0.4", "-f", "lavfi", "-i",
+                                "color=c=red:size=64x36:rate=10:duration=0.4", "-filter_complex", graph, "-f", "null",
+                                "-"}),
+                     qPrintable(k.id));
+        }
+    }
+
+    void effectCatalogIsComplete()
+    {
+        QVERIFY(effectKinds().size() >= 20);
+        for (const EffectKind &k : effectKinds()) {
+            QVERIFY(effectKind(k.id) == &k);
+            QVERIFY(!k.label.isEmpty() && !k.category.isEmpty());
+        }
+        EditProject p;
+        p.video << videoClip(0, 3);
+        p.video[0].effects << ClipEffect{"blur", 250} << ClipEffect{"inconnu", 10};
+        p.sanitize();
+        QCOMPARE(p.video[0].effects.size(), 1);
+        QCOMPARE(p.video[0].effects[0].amount, 100.0);
+    }
+
+    void effectsPreviewChangesTheImage()
+    {
+        const QSize size(160, 90);
+        effects::Context ctx;
+        ctx.frame = size;
+        ctx.clipLength = 3;
+        const QImage src = testImage(size);
+        for (const EffectKind &k : effectKinds()) {
+            QImage img = src;
+            effects::applyOne(img, ClipEffect{k.id, 80}, k.id == QLatin1String("fadeout") ? 2.9 : k.id == QLatin1String("pulse") ? 0.125 : 0.25,
+                              ctx);
+            QCOMPARE(img.size(), size);
+            if (k.exportOnly)
+                QVERIFY(meanDiff(img, src) < 0.01);
+            else if (k.id != QLatin1String("glitch") && k.id != QLatin1String("kenburns")) // aléatoires ou progressifs
+                QVERIFY2(meanDiff(img, src) > 0.5, qPrintable(k.id));
+        }
+        // Zoom progressif : rien au début, zoomé à la fin.
+        QImage z0 = src, z1 = src;
+        effects::applyOne(z0, ClipEffect{"kenburns", 100}, 0, ctx);
+        effects::applyOne(z1, ClipEffect{"kenburns", 100}, 3, ctx);
+        QVERIFY(meanDiff(z0, src) < 0.5 && meanDiff(z1, src) > 5);
+    }
+
+    void effectsRunInFfmpeg()
+    {
+        if (!ffmpeg::isAvailable())
+            QSKIP("FFmpeg absent");
+        effects::Context ctx;
+        ctx.frame = QSize(160, 90);
+        ctx.clipLength = 1;
+        ctx.fps = 10;
+        for (const EffectKind &k : effectKinds()) {
+            QString chain = QStringLiteral("[0:v]setpts=PTS-STARTPTS");
+            QStringList chains;
+            effects::appendFilters(chain, chains, {ClipEffect{k.id, 70}}, ctx, QStringLiteral("e"));
+            chains << chain + QStringLiteral(",format=yuv420p[out]");
+            QVERIFY2(runFfmpeg({"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                                "testsrc=size=160x90:rate=10:duration=1", "-filter_complex", chains.join(';'), "-map",
+                                "[out]", "-f", "null", "-"}),
+                     qPrintable(k.id + " : " + chains.join(';')));
+        }
+    }
+
+    void effectsPreviewMatchesExport()
+    {
+        if (!ffmpeg::isAvailable())
+            QSKIP("FFmpeg absent");
+        // Les effets sans hasard ni flou doivent donner presque la même image qu'à l'export.
+        QTemporaryDir dir;
+        const QSize size(160, 90);
+        const QImage src = testImage(size).convertToFormat(QImage::Format_RGB888);
+        const QString png = dir.filePath("src.png");
+        QVERIFY(src.save(png));
+        effects::Context ctx;
+        ctx.frame = size;
+        ctx.clipLength = 2;
+        ctx.fps = 10;
+        const QStringList ids{"bw", "sepia", "negative", "posterize", "mirror", "flip", "symmetry", "letterbox",
+                              "vignette", "rgbsplit", "pixelate", "glow", "blur"};
+        for (const QString &id : ids) {
+            const ClipEffect e{id, 70};
+            QString chain = QStringLiteral("[0:v]format=rgb24");
+            QStringList chains;
+            effects::appendFilters(chain, chains, {e}, ctx, QStringLiteral("e"));
+            chains << chain + QStringLiteral(",format=rgb24[out]");
+            QByteArray raw;
+            QVERIFY(runFfmpeg({"-hide_banner", "-loglevel", "error", "-i", png, "-filter_complex", chains.join(';'),
+                               "-map", "[out]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"},
+                              &raw));
+            QCOMPARE(raw.size(), size.width() * size.height() * 3);
+            const QImage exported(reinterpret_cast<const uchar *>(raw.constData()), size.width(), size.height(),
+                                  size.width() * 3, QImage::Format_RGB888);
+            QImage preview = src.convertToFormat(QImage::Format_RGBX8888);
+            effects::applyOne(preview, e, 0, ctx);
+            const double diff = meanDiff(preview, exported);
+            QVERIFY2(diff < 8, qPrintable(QStringLiteral("%1 : écart moyen %2").arg(id).arg(diff)));
+        }
+    }
+
+    void bundledFontsAreAvailable()
+    {
+        const auto &list = fonts::bundled();
+        QVERIFY2(list.size() >= 25, qPrintable(QString::number(list.size())));
+        for (const text::TextStyle &s : text::styles()) {
+            QVERIFY2(fonts::isBundled(s.look.font), qPrintable(s.look.font));
+            TextClip t = s.look;
+            t.text = "Abc";
+            const QFont f = text::font(t, QSize(640, 360));
+            QCOMPARE(QFontInfo(f).family(), s.look.font);
+        }
+    }
+
+    void textAnimationsAndStyles()
+    {
+        const QSize frame(640, 360);
+        TextClip t;
+        t.text = "Machine";
+        t.size = 12;
+        t.duration = 4;
+        t.animationIn = TextAnimation::Typewriter;
+        t.animationDuration = 1;
+        auto opaque = [&](double local) {
+            const QImage img = text::render(t, frame, local);
+            int n = 0;
+            for (int y = 0; y < frame.height(); y += 2)
+                for (int x = 0; x < frame.width(); x += 2)
+                    n += qAlpha(img.pixel(x, y)) > 128;
+            return n;
+        };
+        const int early = opaque(0.3), full = opaque(2);
+        QVERIFY2(early > 0 && early < full * 0.7, qPrintable(QStringLiteral("%1 / %2").arg(early).arg(full)));
+        QVERIFY(text::isAnimatedAt(t, 0.5));
+        QVERIFY(text::isAnimatedAt(t, 3.5)); // sortie en fondu par défaut
+        QVERIFY(!text::isAnimatedAt(t, 2));
+        t.loop = TextLoop::Pulse;
+        QVERIFY(text::isAnimatedAt(t, 2));
+
+        // Chaque style se dessine.
+        for (const text::TextStyle &s : text::styles()) {
+            TextClip st = t;
+            text::applyStyle(st, s.look);
+            st.loop = TextLoop::None;
+            QCOMPARE(st.text, t.text);
+            QVERIFY2(opaque(2) > 50, qPrintable(s.name));
+        }
+
+        // Ancien format de projet : « animation » unique.
+        const TextClip legacy = TextClip::fromJson(QJsonObject{{"text", "x"}, {"animation", "pop"}});
+        QCOMPARE(legacy.animationIn, TextAnimation::Pop);
+        QCOMPARE(legacy.animationOut, TextAnimation::Fade);
+        QCOMPARE(TextClip::fromJson(QJsonObject{{"animation", "none"}}).animationOut, TextAnimation::None);
+    }
+
+    void exportsEffectsAndStyledText()
+    {
+        if (!ffmpeg::isAvailable())
+            QSKIP("FFmpeg absent");
+        QTemporaryDir dir;
+        const QString a = dir.filePath("a.mp4");
+        QVERIFY(runFfmpeg({"-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=3",
+                           "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", a}));
+        EditProject p;
+        p.fps = 25;
+        VideoClip c1 = videoClip(0, 1.5, 3);
+        c1.path = a;
+        c1.hasAudio = false;
+        c1.effects << ClipEffect{"glitch", 60} << ClipEffect{"glow", 50} << ClipEffect{"kenburns", 80};
+        c1.transition = "hlwind";
+        c1.transitionDuration = 0.5;
+        VideoClip c2 = c1;
+        c2.id = "c2";
+        c2.effects = {ClipEffect{"symmetry", 100}, ClipEffect{"vhs", 50}, ClipEffect{"fadeout", 30}};
+        c2.transition.clear();
+        p.video << c1 << c2;
+        TextClip t;
+        t.id = "t";
+        t.text = "Néon";
+        t.duration = 1;
+        text::applyStyle(t, text::styles().at(3).look);
+        t.loop = TextLoop::Wave;
+        p.texts << t;
+        ExportSettings s;
+        s.shortSide = 180;
+        const QString out = dir.filePath("out.mp4");
+        QString err;
+        double duration = 0;
+        const QStringList args = render::exportArguments(p, s, dir.path(), out, &duration, &err);
+        QVERIFY2(!args.isEmpty(), qPrintable(err));
+        QVERIFY(runFfmpeg(QStringList{"-loglevel", "error"} + args, nullptr, dir.path()));
+        const MediaInfo info = probe(out);
+        QVERIFY(info.valid);
+        QVERIFY2(std::abs(info.duration - 2.5) < 0.15, qPrintable(QString::number(info.duration)));
     }
 
     // ----- Intégration : export réel avec FFmpeg -----

@@ -1,0 +1,35 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/editor-fonts">
+    <file alias="AbrilFatface-Regular.ttf">fonts/AbrilFatface-Regular.ttf</file>
+    <file alias="Anton-Regular.ttf">fonts/Anton-Regular.ttf</file>
+    <file alias="ArchivoBlack-Regular.ttf">fonts/ArchivoBlack-Regular.ttf</file>
+    <file alias="Audiowide-Regular.ttf">fonts/Audiowide-Regular.ttf</file>
+    <file alias="Bangers-Regular.ttf">fonts/Bangers-Regular.ttf</file>
+    <file alias="BebasNeue-Regular.ttf">fonts/BebasNeue-Regular.ttf</file>
+    <file alias="BlackOpsOne-Regular.ttf">fonts/BlackOpsOne-Regular.ttf</file>
+    <file alias="Bungee-Regular.ttf">fonts/Bungee-Regular.ttf</file>
+    <file alias="Caveat-Variable.ttf">fonts/Caveat-Variable.ttf</file>
+    <file alias="Cinzel-Variable.ttf">fonts/Cinzel-Variable.ttf</file>
+    <file alias="Creepster-Regular.ttf">fonts/Creepster-Regular.ttf</file>
+    <file alias="DancingScript-Variable.ttf">fonts/DancingScript-Variable.ttf</file>
+    <file alias="Fredoka-Variable.ttf">fonts/Fredoka-Variable.ttf</file>
+    <file alias="GreatVibes-Regular.ttf">fonts/GreatVibes-Regular.ttf</file>
+    <file alias="Lobster-Regular.ttf">fonts/Lobster-Regular.ttf</file>
+    <file alias="LuckiestGuy-Regular.ttf">fonts/LuckiestGuy-Regular.ttf</file>
+    <file alias="Monoton-Regular.ttf">fonts/Monoton-Regular.ttf</file>
+    <file alias="Montserrat-Variable.ttf">fonts/Montserrat-Variable.ttf</file>
+    <file alias="Orbitron-Variable.ttf">fonts/Orbitron-Variable.ttf</file>
+    <file alias="Oswald-Variable.ttf">fonts/Oswald-Variable.ttf</file>
+    <file alias="Pacifico-Regular.ttf">fonts/Pacifico-Regular.ttf</file>
+    <file alias="PermanentMarker-Regular.ttf">fonts/PermanentMarker-Regular.ttf</file>
+    <file alias="PlayfairDisplay-Variable.ttf">fonts/PlayfairDisplay-Variable.ttf</file>
+    <file alias="Poppins-Bold.ttf">fonts/Poppins-Bold.ttf</file>
+    <file alias="Poppins-Regular.ttf">fonts/Poppins-Regular.ttf</file>
+    <file alias="PressStart2P-Regular.ttf">fonts/PressStart2P-Regular.ttf</file>
+    <file alias="Righteous-Regular.ttf">fonts/Righteous-Regular.ttf</file>
+    <file alias="Satisfy-Regular.ttf">fonts/Satisfy-Regular.ttf</file>
+    <file alias="Staatliches-Regular.ttf">fonts/Staatliches-Regular.ttf</file>
+    <file alias="LICENSES.txt">fonts/LICENSES.txt</file>
+  </qresource>
+</RCC>
