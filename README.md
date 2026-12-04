@@ -56,9 +56,26 @@ Un éditeur simple, inspiré des applis de montage mobiles : on importe, on coup
     forme d'onde sur les clips.
 - **Clips** : vitesse de 0,25× à 4× (le son suit sans changer de hauteur), volume jusqu'à 200 %, muet,
   cadrage *ajuster* / *remplir* et zoom, durée des images fixes.
-- **Transitions** : fondu enchaîné, fondu au noir ou au blanc, balayages, glissements, cercle, zoom.
-- **Textes et titres** : police, taille, couleur, contour, ombre, étiquette de fond, animations (fondu, pop,
-  glissement). On les place en les faisant glisser directement dans l'aperçu.
+- **57 transitions** en galerie de vignettes animées (survolez pour les voir) : fondus (rapide, lent, au noir,
+  au blanc, en gris, dissolution), balayages nets ou doux, coins, diagonales, horloge, glissements, recouvrements,
+  dévoilements, cercles, iris, rideaux, zoom, pixelisation, flou de vitesse, lamelles, coups de vent…
+  Durée réglable de 0,1 à 5 s. L'aperçu refait le calcul exact du filtre `xfade` de FFmpeg utilisé à l'export.
+- **25 effets visuels** par clip, cumulables et réordonnables, avec intensité et aperçu en direct : flou, netteté,
+  vignette, grain de film, bandes cinéma, ouverture / fermeture au noir, noir et blanc, sépia, négatif,
+  postérisation, lueur, mosaïque, miroir, symétrie, **glitch**, **aberration chromatique (RGB split)**, **VHS**,
+  **zoom progressif (Ken Burns)**, zoom pulsé, tremblement, flash, arc-en-ciel, et **stabilisation** (calculée à
+  l'export). Les vignettes de la galerie montrent l'effet sur l'image du clip.
+- **Textes et titres** façon CapCut :
+  - **20 styles prêts à l'emploi** (Néon, Youtubeur, Cinéma, Élégant doré, Gaming, Synthwave, BD, Pixel,
+    Horreur, Bulle…), applicables à un texte ou à tous ;
+  - **28 belles polices intégrées** (Bebas Neue, Anton, Montserrat, Poppins, Pacifico, Lobster, Great Vibes,
+    Bangers, Luckiest Guy, Monoton, Press Start 2P, Cinzel…), plus toutes les polices du système ;
+  - couleur unie ou **dégradé**, espacement des lettres, contour, **ombre douce** (couleur, distance, flou),
+    **lueur néon**, étiquette de fond ;
+  - **13 animations d'entrée et de sortie** (fondu, pop, glissements, zoom, machine à écrire, lettre par lettre,
+    mise au point, rebond, tourbillon, révélation) et **6 animations en boucle** (pulsation, balancement, vague,
+    clignotement, flottement, tremblement), durée réglable.
+  On les place en les faisant glisser directement dans l'aperçu.
 - **Musique / voix off** sur la piste audio, avec volume et fondus d'entrée et de sortie, mixée au son des clips.
 - **Aperçu en direct** avec le son, lecture / pause (`Espace`), image par image (`←` `→`), qualité réglable.
 - **Formats** : 16:9, 9:16 (TikTok, Reels, Shorts), 1:1, 4:5, 4:3, 21:9 ; 24 à 60 i/s.
@@ -67,6 +84,12 @@ Un éditeur simple, inspiré des applis de montage mobiles : on importe, on coup
 - **Projets** `.mtproj` enregistrables, et sauvegarde automatique : rien n'est perdu à la fermeture.
 
 ![Montage vidéo](docs/screenshots/montage-video.png)
+
+![Effets](docs/screenshots/montage-effets.png)
+
+![Transitions](docs/screenshots/montage-transitions.png)
+
+![Styles de texte](docs/screenshots/montage-textes.png)
 
 #### 🎨 Colorimétrie
 Chaque clip a son propre étalonnage, visible immédiatement dans l'aperçu (bouton **Avant / après** pour comparer).
@@ -352,3 +375,6 @@ Il apparaît alors automatiquement dans la barre latérale et sur l'accueil. Les
 Le code de Multitonic appartient à son auteur. Les versions Windows embarquent une compilation **GPL**
 de FFmpeg (BtbN/FFmpeg-Builds), distribuée comme programme séparé avec sa licence (`FFMPEG-LICENSE.txt`).
 Qt est utilisé sous licence LGPL v3 (liaison dynamique).
+Les polices intégrées au montage vidéo viennent de Google Fonts et restent sous leur licence d'origine
+(SIL Open Font License 1.1, ou Apache 2.0 pour Permanent Marker, Luckiest Guy et Satisfy) : voir
+`resources/fonts/LICENSES.txt`.

@@ -19,6 +19,7 @@ namespace mt::editor {
 class AudioPanel;
 class ClipPanel;
 class ColorPanel;
+class EffectsPanel;
 class MediaPool;
 class PreviewEngine;
 class PreviewWidget;
@@ -98,6 +99,7 @@ private:
     QJsonObject projectFileJson() const;
 
     void exportVideo();
+    void updateEffectThumbnails();
     void stepFrames(int frames);
 
     EditProject m_project;
@@ -129,6 +131,8 @@ private:
     TextPanel *m_textPanel;
     AudioPanel *m_audioPanel;
     TransitionPanel *m_transitionPanel;
+    EffectsPanel *m_effectsPanel;
+    qint64 m_effectThumbKey = 0;
     TimelineWidget *m_timeline;
     QToolButton *m_splitButton, *m_deleteButton, *m_duplicateButton;
 };

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.8.0
+
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -49,7 +49,10 @@ add_library(multitonic_core STATIC
     src/tools/editor/EditProject.cpp
     src/tools/editor/EditorPage.cpp
     src/tools/editor/EditorTool.cpp
+    src/tools/editor/Effects.cpp
     src/tools/editor/ExportDialog.cpp
+    src/tools/editor/Fonts.cpp
+    src/tools/editor/ImageFx.cpp
     src/tools/editor/InspectorPanels.cpp
     src/tools/editor/MediaPool.cpp
     src/tools/editor/PreviewEngine.cpp
@@ -57,7 +60,10 @@ add_library(multitonic_core STATIC
     src/tools/editor/RenderGraph.cpp
     src/tools/editor/TextRenderer.cpp
     src/tools/editor/TimelineWidget.cpp
+    src/tools/editor/Transitions.cpp
+    src/tools/editor/VisualGalleries.cpp
     resources/resources.qrc
+    resources/editor_fonts.qrc
 )
 target_include_directories(multitonic_core PUBLIC src)
 target_compile_definitions(multitonic_core PUBLIC

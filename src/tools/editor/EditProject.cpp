@@ -1,5 +1,7 @@
 #include "tools/editor/EditProject.h"
 
+#include "tools/editor/Effects.h"
+
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -24,54 +26,73 @@ QColor colorFrom(const QJsonValue &v, const QColor &fallback)
     return c.isValid() ? c : fallback;
 }
 
-QString animationName(TextAnimation a)
+TextAnimation animationFrom(const QString &s, TextAnimation fallback)
 {
-    switch (a) {
-    case TextAnimation::None: return QStringLiteral("none");
-    case TextAnimation::Fade: return QStringLiteral("fade");
-    case TextAnimation::Pop: return QStringLiteral("pop");
-    case TextAnimation::Slide: return QStringLiteral("slide");
-    }
+    for (const TextAnimationKind &k : textAnimations())
+        if (k.key == s)
+            return k.id;
+    return fallback;
+}
+
+QString animationKey(TextAnimation a)
+{
+    for (const TextAnimationKind &k : textAnimations())
+        if (k.id == a)
+            return k.key;
     return QStringLiteral("none");
 }
 
-TextAnimation animationFrom(const QString &s)
+TextLoop loopFrom(const QString &s)
 {
-    if (s == QLatin1String("fade"))
-        return TextAnimation::Fade;
-    if (s == QLatin1String("pop"))
-        return TextAnimation::Pop;
-    if (s == QLatin1String("slide"))
-        return TextAnimation::Slide;
-    return TextAnimation::None;
+    for (const TextLoopKind &k : textLoops())
+        if (k.key == s)
+            return k.id;
+    return TextLoop::None;
+}
+
+QString loopKey(TextLoop l)
+{
+    for (const TextLoopKind &k : textLoops())
+        if (k.id == l)
+            return k.key;
+    return QStringLiteral("none");
 }
 
 } // namespace
 
-const QVector<TransitionKind> &transitionKinds()
+const QVector<TextAnimationKind> &textAnimations()
 {
-    static const QVector<TransitionKind> list{
-        {QString(), QObject::tr("Aucune (coupe)")},
-        {"fade", QObject::tr("Fondu enchaîné")},
-        {"fadeblack", QObject::tr("Fondu au noir")},
-        {"fadewhite", QObject::tr("Fondu au blanc")},
-        {"wipeleft", QObject::tr("Balayage vers la gauche")},
-        {"wiperight", QObject::tr("Balayage vers la droite")},
-        {"slideleft", QObject::tr("Glissement vers la gauche")},
-        {"slideright", QObject::tr("Glissement vers la droite")},
-        {"slideup", QObject::tr("Glissement vers le haut")},
-        {"circleopen", QObject::tr("Ouverture en cercle")},
-        {"zoomin", QObject::tr("Zoom avant")},
+    static const QVector<TextAnimationKind> list{
+        {TextAnimation::None, "none", QObject::tr("Aucune")},
+        {TextAnimation::Fade, "fade", QObject::tr("Fondu")},
+        {TextAnimation::Pop, "pop", QObject::tr("Apparition (pop)")},
+        {TextAnimation::SlideUp, "slide", QObject::tr("Glissement vers le haut")},
+        {TextAnimation::SlideDown, "slidedown", QObject::tr("Glissement vers le bas")},
+        {TextAnimation::SlideLeft, "slideleft", QObject::tr("Glissement vers la gauche")},
+        {TextAnimation::SlideRight, "slideright", QObject::tr("Glissement vers la droite")},
+        {TextAnimation::Zoom, "zoom", QObject::tr("Zoom")},
+        {TextAnimation::Typewriter, "typewriter", QObject::tr("Machine à écrire")},
+        {TextAnimation::Letters, "letters", QObject::tr("Lettre par lettre")},
+        {TextAnimation::Blur, "blur", QObject::tr("Mise au point (flou)")},
+        {TextAnimation::Bounce, "bounce", QObject::tr("Rebond")},
+        {TextAnimation::Spin, "spin", QObject::tr("Tourbillon")},
+        {TextAnimation::Wipe, "wipe", QObject::tr("Révélation")},
     };
     return list;
 }
 
-QString transitionLabel(const QString &id)
+const QVector<TextLoopKind> &textLoops()
 {
-    for (const TransitionKind &k : transitionKinds())
-        if (k.id == id)
-            return k.label;
-    return id;
+    static const QVector<TextLoopKind> list{
+        {TextLoop::None, "none", QObject::tr("Aucune")},
+        {TextLoop::Pulse, "pulse", QObject::tr("Pulsation")},
+        {TextLoop::Swing, "swing", QObject::tr("Balancement")},
+        {TextLoop::Wave, "wave", QObject::tr("Vague")},
+        {TextLoop::Blink, "blink", QObject::tr("Clignotement")},
+        {TextLoop::Float, "float", QObject::tr("Flottement")},
+        {TextLoop::Shake, "shake", QObject::tr("Tremblement")},
+    };
+    return list;
 }
 
 const QVector<AspectRatio> &aspectRatios()
@@ -130,6 +151,19 @@ MediaKind guessMediaKind(const QString &path)
 // Sérialisation des clips
 // ---------------------------------------------------------------------------
 
+QJsonObject ClipEffect::toJson() const
+{
+    return {{"id", id}, {"amount", amount}};
+}
+
+ClipEffect ClipEffect::fromJson(const QJsonObject &o)
+{
+    ClipEffect e;
+    e.id = o.value("id").toString();
+    e.amount = o.value("amount").toDouble(50);
+    return e;
+}
+
 QJsonObject VideoClip::toJson() const
 {
     QJsonObject o{{"id", id},         {"path", path},   {"kind", mediaKindName(kind)},
@@ -140,6 +174,12 @@ QJsonObject VideoClip::toJson() const
     const QJsonObject c = color.toJson();
     if (!c.isEmpty())
         o.insert("color", c);
+    if (!effects.isEmpty()) {
+        QJsonArray fx;
+        for (const ClipEffect &e : effects)
+            fx.append(e.toJson());
+        o.insert("effects", fx);
+    }
     if (!transition.isEmpty()) {
         o.insert("transition", transition);
         o.insert("transitionDuration", transitionDuration);
@@ -163,6 +203,8 @@ VideoClip VideoClip::fromJson(const QJsonObject &o)
     c.fit = o.value("fit").toString() == QLatin1String("fill") ? FitMode::Fill : FitMode::Fit;
     c.zoom = o.value("zoom").toDouble(1);
     c.color = ColorGrade::fromJson(o.value("color").toObject());
+    for (const QJsonValue &v : o.value("effects").toArray())
+        c.effects.append(ClipEffect::fromJson(v.toObject()));
     c.transition = o.value("transition").toString();
     c.transitionDuration = o.value("transitionDuration").toDouble(0.5);
     return c;
@@ -177,16 +219,29 @@ QJsonObject TextClip::toJson() const
             {"font", font},
             {"size", size},
             {"color", colorName(color)},
+            {"gradient", gradient},
+            {"color2", colorName(color2)},
+            {"gradientAngle", gradientAngle},
             {"bold", bold},
             {"italic", italic},
+            {"letterSpacing", letterSpacing},
             {"outline", outline},
             {"outlineColor", colorName(outlineColor)},
             {"shadow", shadow},
+            {"shadowColor", colorName(shadowColor)},
+            {"shadowBlur", shadowBlur},
+            {"shadowDistance", shadowDistance},
+            {"glow", glow},
+            {"glowColor", colorName(glowColor)},
+            {"glowSize", glowSize},
             {"background", background},
             {"backgroundColor", colorName(backgroundColor)},
             {"x", position.x()},
             {"y", position.y()},
-            {"animation", animationName(animation)}};
+            {"animationIn", animationKey(animationIn)},
+            {"animationOut", animationKey(animationOut)},
+            {"loop", loopKey(loop)},
+            {"animationDuration", animationDuration}};
 }
 
 TextClip TextClip::fromJson(const QJsonObject &o)
@@ -199,15 +254,35 @@ TextClip TextClip::fromJson(const QJsonObject &o)
     t.font = o.value("font").toString(t.font);
     t.size = o.value("size").toDouble(t.size);
     t.color = colorFrom(o.value("color"), t.color);
+    t.gradient = o.value("gradient").toBool();
+    t.color2 = colorFrom(o.value("color2"), t.color2);
+    t.gradientAngle = o.value("gradientAngle").toDouble(t.gradientAngle);
     t.bold = o.value("bold").toBool(t.bold);
     t.italic = o.value("italic").toBool();
+    t.letterSpacing = o.value("letterSpacing").toDouble();
     t.outline = o.value("outline").toDouble();
     t.outlineColor = colorFrom(o.value("outlineColor"), t.outlineColor);
     t.shadow = o.value("shadow").toBool(t.shadow);
+    t.shadowColor = colorFrom(o.value("shadowColor"), t.shadowColor);
+    t.shadowBlur = o.value("shadowBlur").toDouble(t.shadowBlur);
+    t.shadowDistance = o.value("shadowDistance").toDouble(t.shadowDistance);
+    t.glow = o.value("glow").toBool();
+    t.glowColor = colorFrom(o.value("glowColor"), t.glowColor);
+    t.glowSize = o.value("glowSize").toDouble(t.glowSize);
     t.background = o.value("background").toBool();
     t.backgroundColor = colorFrom(o.value("backgroundColor"), t.backgroundColor);
     t.position = QPointF(o.value("x").toDouble(0.5), o.value("y").toDouble(0.82));
-    t.animation = animationFrom(o.value("animation").toString());
+    if (o.contains("animationIn")) {
+        t.animationIn = animationFrom(o.value("animationIn").toString(), TextAnimation::None);
+        t.animationOut = animationFrom(o.value("animationOut").toString(), TextAnimation::None);
+    } else {
+        // Projets 0.3 – 0.6 : une seule animation ; la sortie était toujours un fondu.
+        const QString legacy = o.value("animation").toString("fade");
+        t.animationIn = animationFrom(legacy, TextAnimation::None);
+        t.animationOut = t.animationIn == TextAnimation::None ? TextAnimation::None : TextAnimation::Fade;
+    }
+    t.loop = loopFrom(o.value("loop").toString());
+    t.animationDuration = o.value("animationDuration").toDouble(t.animationDuration);
     return t;
 }
 
@@ -443,7 +518,14 @@ void EditProject::sanitize()
         c.speed = std::clamp(std::isfinite(c.speed) ? c.speed : 1.0, kMinSpeed, kMaxSpeed);
         c.volume = std::clamp(c.volume, 0.0, 2.0);
         c.zoom = std::clamp(c.zoom, 1.0, 3.0);
-        c.transitionDuration = std::clamp(c.transitionDuration, 0.1, 3.0);
+        c.transitionDuration = std::clamp(c.transitionDuration, 0.1, 5.0);
+        if (!isKnownTransition(c.transition))
+            c.transition = QStringLiteral("fade");
+        c.effects.erase(std::remove_if(c.effects.begin(), c.effects.end(),
+                                       [](const ClipEffect &e) { return !effectKind(e.id); }),
+                        c.effects.end());
+        for (ClipEffect &e : c.effects)
+            e.amount = std::clamp(std::isfinite(e.amount) ? e.amount : 50.0, 0.0, 100.0);
         if (c.kind == MediaKind::Image) {
             c.in = 0;
             c.out = std::clamp(c.out, kMinClip, 3600.0);
@@ -461,6 +543,11 @@ void EditProject::sanitize()
         t.duration = std::max(kMinClip, t.duration);
         t.size = std::clamp(t.size, 1.0, 40.0);
         t.outline = std::clamp(t.outline, 0.0, 30.0);
+        t.letterSpacing = std::clamp(t.letterSpacing, -20.0, 100.0);
+        t.shadowBlur = std::clamp(t.shadowBlur, 0.0, 100.0);
+        t.shadowDistance = std::clamp(t.shadowDistance, 0.0, 50.0);
+        t.glowSize = std::clamp(t.glowSize, 0.0, 100.0);
+        t.animationDuration = std::clamp(t.animationDuration, 0.1, 5.0);
         t.position = QPointF(std::clamp(t.position.x(), 0.0, 1.0), std::clamp(t.position.y(), 0.0, 1.0));
     }
     for (AudioClip &a : audio) {

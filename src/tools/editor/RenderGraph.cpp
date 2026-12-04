@@ -1,6 +1,7 @@
 #include "tools/editor/RenderGraph.h"
 
 #include "tools/editor/ColorLut.h"
+#include "tools/editor/Effects.h"
 #include "tools/editor/TextRenderer.h"
 
 #include <QDir>
@@ -150,6 +151,13 @@ RenderGraph build(const EditProject &project, const GraphOptions &opt)
                     v += QStringLiteral(",lut3d=file=%1:interp=tetrahedral").arg(name);
                 }
             }
+            if (!c.effects.isEmpty()) {
+                effects::Context ctx;
+                ctx.frame = frame;
+                ctx.clipLength = len;
+                ctx.fps = F;
+                effects::appendFilters(v, chains, c.effects, ctx, QStringLiteral("fx%1_").arg(i));
+            }
             v += QStringLiteral(",format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=duration=%1,"
                                 "setpts=PTS-STARTPTS[v%2]")
                      .arg(number(len))
@@ -210,11 +218,15 @@ RenderGraph build(const EditProject &project, const GraphOptions &opt)
             const double end = std::min(t.end(), accDuration);
             const int total = std::max(1, int(std::lround((end - t.start) * F)));
             int animIn = 0, animOut = 0;
-            if (clip.animation != TextAnimation::None) {
-                const int animFrames = int(std::ceil(std::min(text::kAnimationDuration, clip.duration / 2) * F));
-                animIn = std::min(animFrames, total);
+            const int animFrames = int(std::ceil(text::animationDuration(clip) * F));
+            if (clip.loop != TextLoop::None) {
+                animIn = total; // animation permanente : une image par trame
+            } else {
+                if (clip.animationIn != TextAnimation::None)
+                    animIn = std::min(animFrames, total);
                 // La sortie n'est jouée que si le texte n'est pas coupé par la fin de la vidéo.
-                animOut = t.end() <= accDuration + 1e-6 ? std::min(animFrames, total - animIn) : 0;
+                if (clip.animationOut != TextAnimation::None && t.end() <= accDuration + 1e-6)
+                    animOut = std::min(animFrames, total - animIn);
             }
             const int still = total - animIn - animOut;
             const QString base = QStringLiteral("text_%1").arg(n);
