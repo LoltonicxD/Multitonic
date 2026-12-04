@@ -226,6 +226,43 @@ jeux en plein écran exclusif. Pas de source navigateur. Les raccourcis ne march
 ![Paramètres de diffusion](docs/screenshots/studio-parametres.png)
 ![Paramètres de sortie](docs/screenshots/studio-sortie.png)
 
+### 💡 Plan de feu et régie
+Un éditeur de schémas pour préparer une captation ou un spectacle : **synoptique de régie vidéo** câblé, ou
+**plan de feu** à l'échelle.
+
+- **Bibliothèque de plus de 150 modèles**, avec recherche, à glisser sur le canevas :
+  - caméras de plateau et CCU (Sony HDC-3500 / HDCU-3500, Grass Valley LDX), **panneaux RCP-1500 / RCP-3500**, MSU ;
+  - **caméras PTZ** (Panasonic AW-UE150 / UE100, Sony BRC-X1000 et FR7, Canon CR-N500, BirdDog P400) et leurs
+    **remotes** (AW-RP150, AW-RP60, RM-IP500, RC-IP100, SKAARHOJ) ;
+  - mélangeurs **Sony XVS-6000** (et pupitre ICP-X7000), **Ross Carbonite**, **Ross Graphite**, ATEM Constellation,
+    ATEM Television Studio, ATEM Mini Extreme, Grass Valley Kayenne, **vMix** ;
+  - graphisme : **Ross XPression**, Viz Engine, CasparCG ;
+  - **infrastructure EVS** : XT-VIA, XS-VIA, LSM-VIA Remote, IPDirector, XFile3, Xeebra, XHub-VIA, Cerebrum, Neuron ;
+  - enregistreurs **HyperDeck Studio Mini**, HD Plus, 4K Pro, AJA Ki Pro Ultra, Atomos ;
+  - **grilles vidéo** (Smart Videohub **40×40**, 20×20, 12×12, Ross Ultrix, grille générique), **patchs à coupure**
+    vidéo et audio, tiroir optique, brassage RJ45 ;
+  - **synchro** : générateurs Tektronix SPG8000A et Evertz, **synchroniseur d'images**, distributeurs, secours ;
+  - **glue** Ross openGear et cartes de conversion, convertisseurs Blackmagic, fibre, embedders, NDI, 2110 ;
+  - **Lawo VSM** (serveur, panneaux, GadgetServer), Bitfocus Companion, Stream Deck ;
+  - audio : **Mixer 12FX** (Allen & Heath ZED-12FX), Soundcraft Notepad-12FX, Yamaha MG12XU et QL1, Lawo mc²36,
+    stagebox Dante, HF Shure ; intercom Riedel et Clear-Com, tally, monitoring, switches, diffusion (LiveU, SRT…).
+- **Câblage** : on tire un câble d'un port à l'autre, les ports compatibles s'allument. Chaque signal a sa couleur
+  et son trait (SDI, HDMI, fibre, NDI / IP, Ethernet, synchro, audio, AES / MADI, Dante, RS-422, DMX…). Tracés à
+  angles droits arrondis, courbes ou droits, coude réglable à la souris, nom de câble (PGM, CAM 1…).
+- **Nombre de ports réglable** par appareil (ex. 12 entrées sur le XVS, 8 × 8 sur la grille).
+- **Plan de feu** : PC, Fresnel, découpes, PAR, PAR LED, barres LED, SkyPanel, lyres spot / wash / beam,
+  stroboscopes, blinders, horiziodes, poursuite, fumée ; perches, ponts, pieds, scène (cour, jardin, lointain,
+  face, graduations), cyclo, public. Gélatines Lee avec leur couleur, orientation, **numérotation des circuits**
+  et **adressage DMX automatiques**, puissance totale.
+- **Légende automatique** (signaux utilisés ou projecteurs, quantités et puissances), **cartouche**, zones
+  (plateau, régie, car…) et textes.
+- Grille magnétique, zoom, alignement et répartition, copier / coller, annuler / rétablir, **vérifications**
+  (adresses DMX qui se chevauchent, appareils non câblés).
+- **Export PNG, SVG et PDF (A3)** sur fond blanc prêt à imprimer, projets `.mtschema`, sauvegarde automatique.
+
+![Synoptique de régie vidéo](docs/screenshots/regie-video.png)
+![Plan de feu](docs/screenshots/plan-de-feu.png)
+
 ### ⚙️ Paramètres
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
@@ -286,7 +323,8 @@ src/
     ├── editor/              montage : projet, couleur (LUT 3D), graphe FFmpeg, aperçu, timeline, panneaux
     ├── audio/               studio audio : DSP, effets, pistes, lecture / enregistrement, vue multipiste
     ├── photo/               éditeur photo : document à calques, compositeur, réglages, filtres, outils, panneaux
-    └── studio/              studio de diffusion : scènes, sources, rendu, mixeur, sorties FFmpeg
+    ├── studio/              studio de diffusion : scènes, sources, rendu, mixeur, sorties FFmpeg
+    └── schema/              plan de feu et régie : bibliothèque de matériel, document, scène, exports
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)
