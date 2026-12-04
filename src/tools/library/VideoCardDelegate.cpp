@@ -2,6 +2,7 @@
 
 #include "core/Icons.h"
 #include "core/Theme.h"
+#include "tools/library/MediaVault.h"
 #include "tools/library/VideoLibraryModel.h"
 
 #include <QLinearGradient>
@@ -76,12 +77,16 @@ void VideoCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
         g.setColorAt(1, QColor(0x10, 0x34, 0x46));
         p->fillRect(thumb, g);
         const bool missing = index.data(M::MissingRole).toBool();
-        const QPixmap icon = icons::pixmap(missing ? "alert" : "film",
+        const int kind = index.data(M::KindRole).toInt();
+        const char *placeholder = kind == int(vault::Kind::Audio) ? "music"
+                                : kind == int(vault::Kind::Image) ? "image"
+                                                                   : "film";
+        const QPixmap icon = icons::pixmap(missing ? "alert" : placeholder,
                                            missing ? theme::warning : QColor(255, 255, 255, 140), 34);
         const QSizeF is = QSizeF(icon.size()) / icon.devicePixelRatio();
         p->drawPixmap(QPointF(thumb.center().x() - is.width() / 2, thumb.center().y() - is.height() / 2), icon);
     }
-    if (hovered) {
+    if (hovered && index.data(M::KindRole).toInt() != int(vault::Kind::Image)) {
         p->fillRect(thumb, QColor(0, 0, 0, 70));
         const QPointF c = thumb.center();
         p->setPen(Qt::NoPen);
@@ -111,6 +116,16 @@ void VideoCardDelegate::paint(QPainter *p, const QStyleOptionViewItem &option,
         p->fillPath(bp, QColor(0, 0, 0, 180));
         p->setPen(Qt::white);
         p->drawText(b, Qt::AlignCenter, badge);
+    }
+
+    // Publiée sur YouTube
+    if (!index.data(M::YouTubeRole).toString().isEmpty()) {
+        const QRectF s(thumb.right() - 30, thumb.top() + 6, 24, 24);
+        QPainterPath sp;
+        sp.addRoundedRect(s, 7, 7);
+        p->fillPath(sp, QColor(0xE0, 0x24, 0x24, 220));
+        const QPixmap yt = icons::pixmap("imaging/youtube", Qt::white, 14);
+        p->drawPixmap(QPointF(s.left() + 5, s.top() + 5), yt);
     }
 
     // Favori

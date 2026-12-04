@@ -4,7 +4,10 @@
 
 #include <QAbstractListModel>
 #include <QDateTime>
+#include <QFileSystemWatcher>
+#include <QSize>
 #include <QHash>
+#include <QSet>
 #include <QPixmap>
 #include <QStringList>
 #include <QTimer>
@@ -25,6 +28,11 @@ struct VideoItem
     MediaInfo info;
     bool probed = false;
     bool missing = false;   // fichier déplacé ou supprimé (non sauvegardé)
+    QSize imageSize;        // images : dimensions lues sans FFmpeg
+    QString youtubeId;      // vidéo publiée sur YouTube depuis le dépôt
+    QDateTime youtubeAt;
+
+    int kind() const;       // vault::Kind
 
     QJsonObject toJson() const;
     static VideoItem fromJson(const QJsonObject &obj);
@@ -49,6 +57,8 @@ public:
         BadgeRole,
         MissingRole,
         SearchTextRole,
+        KindRole,
+        YouTubeRole,
     };
 
     explicit VideoLibraryModel(const QString &storageDir = {}, QObject *parent = nullptr);
@@ -70,9 +80,21 @@ public:
     static bool isVideoFile(const QString &path);
     // Dossiers parcourus récursivement, fichiers non vidéo ignorés.
     static QStringList collectVideos(const QStringList &paths);
+    // Idem pour tous les médias du dépôt : vidéos, images et audio.
+    static QStringList collectMedia(const QStringList &paths);
 
-    // Ajoute des vidéos (copiées dans le dépôt si copyToVault). Renvoie le nombre ajouté.
+    // Ajoute des médias (copiés dans le dépôt si copyToVault). Renvoie le nombre à ajouter.
     int importFiles(const QStringList &paths, bool copyToVault);
+    // Synchronise avec le dossier du dépôt : nouveaux fichiers ajoutés, fichiers absents signalés.
+    void syncVault();
+    // Suit (ou cesse de suivre) le dossier du dépôt pour voir apparaître les fichiers ajoutés.
+    void setWatchVault(bool on);
+    // Cherche les fichiers introuvables dans un dossier (par nom). Renvoie le nombre retrouvé.
+    int relinkMissing(const QString &searchDir);
+    bool relink(int row, const QString &newPath);
+    int removeMissing();
+    int missingCount() const;
+    void setPublished(int row, const QString &youtubeId);
     void removeRows(QList<int> rows, bool deleteVaultFiles);
     void setTitle(int row, const QString &title);
     void setTags(int row, const QStringList &tags);
@@ -86,9 +108,12 @@ public:
 signals:
     void busyChanged(bool busy);
     void importFinished(int added);
+    void vaultSynced(int added);
 
 private:
-    void addPaths(const QStringList &paths);
+    void addPaths(QStringList paths);
+    void analyzeImage(const QString &id);
+    void updateWatchedDirs();
     void analyze(const QString &id);
     void generateThumbnail(const QString &id);
     QString thumbnailPath(const QString &id) const;
@@ -100,6 +125,12 @@ private:
     mutable QHash<QString, QPixmap> m_thumbs;
     ProcessPool *m_pool;
     QTimer m_saveTimer;
+    QTimer m_syncTimer;
+    QFileSystemWatcher *m_watcher = nullptr;
+    QSet<QString> m_ignored; // fichiers du dossier retirés volontairement du dépôt
+    bool m_copying = false;
+    bool m_scanning = false;
+    bool m_syncPending = false;
     int m_busy = 0;
 };
 

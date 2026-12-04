@@ -1,5 +1,6 @@
 #include "tools/library/LibraryFilterModel.h"
 
+#include "tools/library/MediaVault.h"
 #include "tools/library/VideoLibraryModel.h"
 
 #include <QDateTime>
@@ -44,6 +45,15 @@ bool LibraryFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sour
     if (m_scope == Scope::Favorites && !idx.data(VideoLibraryModel::FavoriteRole).toBool())
         return false;
     if (m_scope == Scope::Missing && !idx.data(VideoLibraryModel::MissingRole).toBool())
+        return false;
+    const int kind = idx.data(VideoLibraryModel::KindRole).toInt();
+    if (m_scope == Scope::Videos && kind != int(vault::Kind::Video))
+        return false;
+    if (m_scope == Scope::Images && kind != int(vault::Kind::Image))
+        return false;
+    if (m_scope == Scope::Audio && kind != int(vault::Kind::Audio))
+        return false;
+    if (m_scope == Scope::Published && idx.data(VideoLibraryModel::YouTubeRole).toString().isEmpty())
         return false;
     if (!m_tag.isEmpty()
         && !idx.data(VideoLibraryModel::TagsRole).toStringList().contains(m_tag, Qt::CaseInsensitive))

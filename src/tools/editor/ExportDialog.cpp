@@ -96,7 +96,7 @@ ExportDialog::ExportDialog(const EditProject &project, const QString &suggestedN
     m_container->setCurrentIndex(std::max(0, m_container->findData(container)));
     form->addRow(tr("Format"), m_container);
 
-    m_addToLibrary = new QCheckBox(tr("Ajouter la vidéo au dépôt de vidéos"));
+    m_addToLibrary = new QCheckBox(tr("Ajouter la vidéo au dépôt de médias"));
     m_addToLibrary->setChecked(st.value("editor/exportToLibrary", true).toBool());
     form->addRow(QString(), m_addToLibrary);
     m_summary = ui::label(QString(), "Muted");

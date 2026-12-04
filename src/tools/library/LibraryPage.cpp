@@ -5,6 +5,8 @@
 #include "core/Format.h"
 #include "core/Ui.h"
 #include "tools/library/LibraryFilterModel.h"
+#include "tools/library/MediaVault.h"
+#include "tools/library/YouTubeDialog.h"
 #include "tools/library/VideoCardDelegate.h"
 #include "tools/library/VideoLibraryModel.h"
 
@@ -95,29 +97,55 @@ LibraryPage::LibraryPage(QWidget *parent)
     root->setSpacing(16);
 
     // ----- En-tête -----
-    auto *header = ui::pageHeader(QStringLiteral("film"), theme::accent, tr("Dépôt de vidéos"),
+    auto *header = ui::pageHeader(QStringLiteral("film"), theme::accent, tr("Dépôt de médias"),
                                   QString(), &m_subtitle);
     m_busy = ui::label(QString());
     ui::setPillState(m_busy, "warn", tr("Analyse en cours…"));
     m_busy->hide();
     header->addWidget(m_busy, 0, Qt::AlignVCenter);
     auto *importFolder = ui::button(tr("Importer un dossier"), QStringLiteral("folder"));
-    auto *importFiles = ui::button(tr("Importer des vidéos"), QStringLiteral("plus"), true);
+    auto *importFiles = ui::button(tr("Importer des médias"), QStringLiteral("plus"), true);
     header->addWidget(importFolder, 0, Qt::AlignVCenter);
     header->addWidget(importFiles, 0, Qt::AlignVCenter);
     root->addLayout(header);
+
+    // ----- Dossier du dépôt -----
+    auto *vaultBar = new QFrame;
+    vaultBar->setObjectName(QStringLiteral("Card"));
+    auto *vb = new QHBoxLayout(vaultBar);
+    vb->setContentsMargins(14, 8, 10, 8);
+    vb->setSpacing(10);
+    auto *vaultIcon = new QLabel;
+    vaultIcon->setPixmap(icons::pixmap("folder", theme::accent, 18));
+    m_vaultLabel = ui::label(QString());
+    m_vaultLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_vaultLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_vaultButton = ui::button(tr("Changer…"));
+    auto *vaultOpen = ui::iconButton(QStringLiteral("external"), tr("Ouvrir le dossier du dépôt"));
+    auto *vaultSync = ui::iconButton(QStringLiteral("imaging/refresh-folder"),
+                                     tr("Actualiser : ajoute les fichiers déposés dans le dossier"));
+    vb->addWidget(vaultIcon);
+    vb->addWidget(m_vaultLabel, 1);
+    vb->addWidget(vaultSync);
+    vb->addWidget(vaultOpen);
+    vb->addWidget(m_vaultButton);
+    root->addWidget(vaultBar);
 
     // ----- Barre de filtres -----
     auto *filters = new QHBoxLayout;
     filters->setSpacing(10);
     m_search = new QLineEdit;
-    m_search->setPlaceholderText(tr("Rechercher un titre, une étiquette, un codec, « 1080i »…"));
+    m_search->setPlaceholderText(tr("Rechercher un titre, une étiquette, un codec, « 1080i », « image »…"));
     m_search->addAction(icons::icon("search", theme::textMuted), QLineEdit::LeadingPosition);
     m_search->setClearButtonEnabled(true);
     m_scope = new QComboBox;
-    m_scope->addItem(icons::icon("film", theme::textMuted), tr("Toutes les vidéos"));
+    m_scope->addItem(icons::icon("film", theme::textMuted), tr("Tous les médias"));
     m_scope->addItem(icons::icon("star", theme::warning, true), tr("Favoris"));
     m_scope->addItem(icons::icon("alert", theme::warning), tr("Fichiers introuvables"));
+    m_scope->addItem(icons::icon("film", theme::textMuted), tr("Vidéos"));
+    m_scope->addItem(icons::icon("image", theme::textMuted), tr("Images"));
+    m_scope->addItem(icons::icon("music", theme::textMuted), tr("Audio"));
+    m_scope->addItem(icons::icon("imaging/youtube", QColor(0xFF, 0x44, 0x44)), tr("Publiés sur YouTube"));
     m_tagFilter = new QComboBox;
     m_tagFilter->setMinimumContentsLength(12);
     m_sort = new QComboBox;
@@ -152,8 +180,9 @@ LibraryPage::LibraryPage(QWidget *parent)
     auto *t1 = ui::label(tr("Votre dépôt est vide"), "SectionTitle");
     t1->setAlignment(Qt::AlignCenter);
     ev->addWidget(t1);
-    auto *t2 = ui::label(tr("Glissez-déposez des vidéos ou des dossiers ici,\n"
-                            "ou utilisez « Importer des vidéos »."), "Muted");
+    auto *t2 = ui::label(tr("Glissez-déposez des vidéos, images, sons ou dossiers ici,\n"
+                            "ou utilisez « Importer des médias ». Ils sont enregistrés dans le dossier du dépôt\n"
+                            "et réapparaissent à chaque ouverture de Multitonic."), "Muted");
     t2->setAlignment(Qt::AlignCenter);
     ev->addWidget(t2);
     ev->addStretch();
@@ -184,8 +213,10 @@ LibraryPage::LibraryPage(QWidget *parent)
 
     // ----- Pied -----
     auto *footer = new QHBoxLayout;
-    m_copyToVault = new QCheckBox(tr("Copier les vidéos importées dans le dossier du dépôt"));
-    m_copyToVault->setToolTip(tr("Sinon, Multitonic référence les fichiers là où ils se trouvent."));
+    m_copyToVault = new QCheckBox(tr("Enregistrer une copie des médias importés dans le dossier du dépôt"));
+    m_copyToVault->setToolTip(tr("Recommandé : vos médias restent disponibles même si l'original est déplacé ou "
+                                 "supprimé (clé USB, téléchargements…). Sinon, Multitonic référence les fichiers "
+                                 "là où ils se trouvent."));
     footer->addWidget(m_copyToVault);
     footer->addStretch();
     auto *ffmpegHint = ui::label(QString(), "Muted");
@@ -194,17 +225,19 @@ LibraryPage::LibraryPage(QWidget *parent)
 
     // ----- Connexions -----
     QSettings st;
-    m_copyToVault->setChecked(st.value("library/copyToVault", false).toBool());
+    m_copyToVault->setChecked(st.value("library/copyToVault", true).toBool());
     m_zoom->setValue(st.value("library/cardWidth", 236).toInt());
     m_sort->setCurrentIndex(st.value("library/sort", 0).toInt());
     m_delegate->setCardWidth(m_zoom->value());
     m_proxy->setSortMode(LibraryFilterModel::SortMode(m_sort->currentIndex()));
 
     connect(importFiles, &QPushButton::clicked, this, [this] {
-        const QString exts = QStringLiteral("*.") + VideoLibraryModel::videoExtensions().join(QStringLiteral(" *."));
+        auto exts = [](const QStringList &list) { return QStringLiteral("*.") + list.join(QStringLiteral(" *.")); };
         const QStringList files = QFileDialog::getOpenFileNames(
-            this, tr("Importer des vidéos"), QSettings().value("library/lastDir").toString(),
-            tr("Vidéos (%1);;Tous les fichiers (*)").arg(exts));
+            this, tr("Importer des médias"), QSettings().value("library/lastDir").toString(),
+            tr("Médias (%1);;Vidéos (%2);;Images (%3);;Audio (%4);;Tous les fichiers (*)")
+                .arg(exts(vault::mediaExtensions()), exts(vault::videoExtensions()), exts(vault::imageExtensions()),
+                     exts(vault::audioExtensions())));
         if (!files.isEmpty()) {
             QSettings().setValue("library/lastDir", QFileInfo(files.first()).absolutePath());
             importPaths(files);
@@ -237,10 +270,28 @@ LibraryPage::LibraryPage(QWidget *parent)
         m_view->doItemsLayout();
     });
     connect(m_model, &VideoLibraryModel::busyChanged, m_busy, &QWidget::setVisible);
-    connect(m_model, &VideoLibraryModel::importFinished, this, [](int added) {
+    connect(m_model, &VideoLibraryModel::importFinished, this, [this](int added) {
         emit AppEvents::instance()->statusMessage(
-            added > 0 ? QObject::tr("%n vidéo(s) ajoutée(s) au dépôt.", nullptr, added)
-                      : QObject::tr("Aucune nouvelle vidéo à importer."));
+            added > 0 ? QObject::tr("%n média(s) ajouté(s) au dépôt.", nullptr, added)
+                      : QObject::tr("Aucun nouveau média à importer."));
+        refreshTagFilter();
+    });
+    connect(m_model, &VideoLibraryModel::vaultSynced, this, [this](int added) {
+        if (added > 0)
+            emit AppEvents::instance()->statusMessage(
+                tr("%n nouveau(x) fichier(s) trouvé(s) dans le dossier du dépôt.", nullptr, added));
+        updateCounts();
+    });
+    connect(m_vaultButton, &QPushButton::clicked, this, &LibraryPage::chooseVaultDirectory);
+    connect(vaultSync, &QPushButton::clicked, m_model, &VideoLibraryModel::syncVault);
+    connect(vaultOpen, &QPushButton::clicked, this, [this] {
+        const QString dir = m_model->vaultDirectory();
+        QDir().mkpath(dir);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    });
+    connect(AppEvents::instance(), &AppEvents::vaultDirectoryChanged, this, [this] {
+        m_model->setVaultDirectory(m_model->vaultDirectory());
+        updateVaultBar();
     });
     connect(m_proxy, &QAbstractItemModel::rowsInserted, this, &LibraryPage::updateCounts);
     connect(m_proxy, &QAbstractItemModel::rowsRemoved, this, &LibraryPage::updateCounts);
@@ -272,9 +323,78 @@ LibraryPage::LibraryPage(QWidget *parent)
     });
 
     m_model->load();
+    // Le dossier du dépôt est relu à chaque démarrage puis surveillé.
+    if (vault::directoryChosen() || QFileInfo(m_model->vaultDirectory()).isDir()) {
+        m_model->setWatchVault(true);
+        m_model->syncVault();
+    }
     refreshTagFilter();
     updateCounts();
     updateDetails();
+    updateVaultBar();
+}
+
+void LibraryPage::updateVaultBar()
+{
+    const QString dir = QDir::toNativeSeparators(m_model->vaultDirectory());
+    if (vault::directoryChosen()) {
+        m_vaultLabel->setText(tr("Dossier du dépôt : <b>%1</b>").arg(dir.toHtmlEscaped()));
+        m_vaultButton->setText(tr("Changer…"));
+        m_vaultButton->setProperty("primary", false);
+    } else {
+        m_vaultLabel->setText(tr("Choisissez le dossier où le dépôt enregistre vos médias (proposé : %1)")
+                                  .arg(dir.toHtmlEscaped()));
+        m_vaultButton->setText(tr("Choisir le dossier…"));
+        m_vaultButton->setProperty("primary", true);
+    }
+    m_vaultButton->style()->unpolish(m_vaultButton);
+    m_vaultButton->style()->polish(m_vaultButton);
+}
+
+void LibraryPage::chooseVaultDirectory()
+{
+    const QString dir = QFileDialog::getExistingDirectory(this, tr("Dossier du dépôt de médias"),
+                                                          m_model->vaultDirectory());
+    if (dir.isEmpty())
+        return;
+    m_model->setVaultDirectory(dir);
+    m_model->setWatchVault(true);
+    emit AppEvents::instance()->vaultDirectoryChanged();
+    updateVaultBar();
+}
+
+bool LibraryPage::ensureVaultChosen()
+{
+    if (vault::directoryChosen())
+        return true;
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Dossier du dépôt"));
+    box.setText(tr("Où enregistrer vos médias ?"));
+    box.setInformativeText(tr("Multitonic copie les médias importés dans ce dossier et les y retrouve à chaque "
+                              "démarrage.\n\nProposé : %1")
+                               .arg(QDir::toNativeSeparators(m_model->vaultDirectory())));
+    QPushButton *keep = box.addButton(tr("Utiliser ce dossier"), QMessageBox::AcceptRole);
+    QPushButton *other = box.addButton(tr("Choisir un autre dossier…"), QMessageBox::ActionRole);
+    box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+    box.setDefaultButton(keep);
+    box.exec();
+    if (box.clickedButton() == keep) {
+        m_model->setVaultDirectory(m_model->vaultDirectory());
+    } else if (box.clickedButton() == other) {
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Dossier du dépôt de médias"),
+                                                              m_model->vaultDirectory());
+        if (dir.isEmpty())
+            return false;
+        m_model->setVaultDirectory(dir);
+    } else {
+        return false;
+    }
+    QDir().mkpath(m_model->vaultDirectory());
+    m_model->setWatchVault(true);
+    emit AppEvents::instance()->vaultDirectoryChanged();
+    updateVaultBar();
+    return true;
 }
 
 QWidget *LibraryPage::buildDetails()
@@ -289,7 +409,7 @@ QWidget *LibraryPage::buildDetails()
     m_detailsStack->setStyleSheet(QStringLiteral("QStackedWidget { background: transparent; }"));
     outer->addWidget(m_detailsStack);
 
-    auto *none = ui::label(tr("Sélectionnez une vidéo\npour voir ses détails."), "Muted");
+    auto *none = ui::label(tr("Sélectionnez un média\npour voir ses détails."), "Muted");
     none->setAlignment(Qt::AlignCenter);
     m_detailsStack->addWidget(none);
 
@@ -319,7 +439,9 @@ QWidget *LibraryPage::buildDetails()
     auto *actions = new QHBoxLayout;
     actions->setSpacing(6);
     auto *play = ui::button(tr("Lire"), QStringLiteral("play"), true);
+    m_playButton = play;
     auto *convert = ui::button(tr("Convertir"), QStringLiteral("convert"));
+    m_youtubeButton = ui::button(tr("Publier sur YouTube"), QStringLiteral("imaging/youtube"));
     m_favoriteButton = ui::iconButton(QStringLiteral("star"), tr("Favori"));
     auto *reveal = ui::iconButton(QStringLiteral("folder"), tr("Afficher dans le dossier"));
     auto *remove = ui::iconButton(QStringLiteral("trash"), tr("Retirer du dépôt"));
@@ -329,6 +451,7 @@ QWidget *LibraryPage::buildDetails()
     actions->addWidget(reveal);
     actions->addWidget(remove);
     v->addLayout(actions);
+    v->addWidget(m_youtubeButton);
 
     v->addWidget(ui::label(tr("ÉTIQUETTES"), "SidebarSection"));
     m_tags = new QLineEdit;
@@ -348,6 +471,7 @@ QWidget *LibraryPage::buildDetails()
 
     connect(play, &QPushButton::clicked, this, &LibraryPage::playSelected);
     connect(convert, &QPushButton::clicked, this, &LibraryPage::convertSelected);
+    connect(m_youtubeButton, &QPushButton::clicked, this, &LibraryPage::publishSelected);
     connect(m_favoriteButton, &QPushButton::clicked, this, &LibraryPage::toggleFavorite);
     connect(reveal, &QPushButton::clicked, this, &LibraryPage::revealSelected);
     connect(remove, &QPushButton::clicked, this, &LibraryPage::removeSelected);
@@ -376,12 +500,14 @@ void LibraryPage::openFiles(const QStringList &files)
 
 void LibraryPage::importPaths(const QStringList &paths)
 {
-    const QStringList videos = VideoLibraryModel::collectVideos(paths);
-    if (videos.isEmpty()) {
-        emit AppEvents::instance()->statusMessage(tr("Aucun fichier vidéo reconnu."));
+    const QStringList media = VideoLibraryModel::collectMedia(paths);
+    if (media.isEmpty()) {
+        emit AppEvents::instance()->statusMessage(tr("Aucun fichier vidéo, image ou audio reconnu."));
         return;
     }
-    m_model->importFiles(videos, m_copyToVault->isChecked());
+    if (m_copyToVault->isChecked() && !ensureVaultChosen())
+        return;
+    m_model->importFiles(media, m_copyToVault->isChecked());
 }
 
 QList<int> LibraryPage::selectedSourceRows() const
@@ -410,9 +536,10 @@ void LibraryPage::updateCounts()
         duration += m_model->item(i).info.duration;
         size += m_model->item(i).info.size;
     }
-    QString text = tr("%n vidéo(s)", nullptr, total);
+    QString text = tr("%n média(s)", nullptr, total);
     if (total > 0)
-        text += QStringLiteral(" · %1 · %2").arg(fmt::duration(duration), fmt::size(size));
+        text += duration > 0 ? QStringLiteral(" · %1 · %2").arg(fmt::duration(duration), fmt::size(size))
+                             : QStringLiteral(" · %1").arg(fmt::size(size));
     if (shown != total)
         text += tr(" · %1 affichée(s)").arg(shown);
     m_subtitle->setText(text);
@@ -456,6 +583,12 @@ void LibraryPage::updateDetails()
     m_favoriteButton->setIcon(v.favorite ? icons::icon("star", theme::warning, true)
                                          : icons::icon("star", theme::text));
     m_favoriteButton->setToolTip(v.favorite ? tr("Retirer des favoris") : tr("Ajouter aux favoris"));
+    const bool isVideo = v.kind() == int(vault::Kind::Video);
+    const bool isImage = v.kind() == int(vault::Kind::Image);
+    m_youtubeButton->setVisible(isVideo);
+    m_youtubeButton->setEnabled(!v.missing);
+    m_youtubeButton->setText(v.youtubeId.isEmpty() ? tr("Publier sur YouTube") : tr("Publier à nouveau sur YouTube"));
+    m_playButton->setText(isImage ? tr("Ouvrir") : tr("Lire"));
 
     while (m_infoForm->rowCount() > 0)
         m_infoForm->removeRow(0);
@@ -475,8 +608,9 @@ void LibraryPage::updateDetails()
     const MediaInfo &i = v.info;
     if (v.missing)
         add(tr("État"), tr("Fichier introuvable"), theme::warning);
-    add(tr("Durée"), fmt::duration(i.duration));
-    if (i.hasVideo) {
+    if (!isImage)
+        add(tr("Durée"), fmt::duration(i.duration));
+    if (i.hasVideo && !isImage) {
         add(tr("Résolution"), QStringLiteral("%1 × %2  (%3)").arg(i.width).arg(i.height).arg(i.scanLabel()));
         add(tr("Balayage"), i.isInterlaced() ? tr("Entrelacé (%1)").arg(i.fieldOrder == "tt" || i.fieldOrder == "tb"
                                                                          ? tr("trame haute d'abord")
@@ -490,10 +624,25 @@ void LibraryPage::updateDetails()
     if (i.hasAudio)
         add(tr("Audio"), QStringLiteral("%1 · %2 Hz · %3 canaux")
                              .arg(prettyCodecName(i.audioCodec)).arg(i.sampleRate).arg(i.channels));
-    add(tr("Conteneur"), i.containerLabel());
-    add(tr("Débit"), fmt::bitrate(i.bitrate));
+    if (!isImage) {
+        add(tr("Conteneur"), i.containerLabel());
+        add(tr("Débit"), fmt::bitrate(i.bitrate));
+    }
     add(tr("Taille"), fmt::size(i.size));
-    add(tr("Ajoutée le"), QLocale().toString(v.addedAt, QLocale::ShortFormat));
+    if (isImage && v.imageSize.isValid())
+        add(tr("Dimensions"), QStringLiteral("%1 × %2 px").arg(v.imageSize.width()).arg(v.imageSize.height()));
+    add(tr("Ajouté le"), QLocale().toString(v.addedAt, QLocale::ShortFormat));
+    if (!v.youtubeId.isEmpty()) {
+        auto *l = ui::label(tr("YouTube"), "Muted");
+        auto *link = new QLabel(QStringLiteral("<a href='%1'>%1</a>").arg(QStringLiteral("https://youtu.be/") + v.youtubeId)
+                                + (v.youtubeAt.isValid() ? QStringLiteral("<br><span style='color:%1'>%2</span>")
+                                                               .arg(theme::textMuted.name(),
+                                                                    QLocale().toString(v.youtubeAt, QLocale::ShortFormat))
+                                                         : QString()));
+        link->setOpenExternalLinks(true);
+        link->setWordWrap(true);
+        m_infoForm->addRow(l, link);
+    }
     add(tr("Emplacement"), QDir::toNativeSeparators(v.path), theme::textMuted);
 }
 
@@ -543,14 +692,14 @@ void LibraryPage::removeSelected()
     QMessageBox box(this);
     box.setIcon(QMessageBox::Question);
     box.setWindowTitle(tr("Retirer du dépôt"));
-    box.setText(tr("Retirer %n vidéo(s) du dépôt ?", nullptr, int(rows.size())));
+    box.setText(tr("Retirer %n média(s) du dépôt ?", nullptr, int(rows.size())));
     box.setInformativeText(anyInVault
-                               ? tr("Certaines vidéos ont été copiées dans le dossier du dépôt. "
-                                    "Voulez-vous aussi supprimer ces copies du disque ?")
+                               ? tr("Certains médias sont enregistrés dans le dossier du dépôt. "
+                                    "Voulez-vous aussi supprimer ces fichiers du disque ?")
                                : tr("Les fichiers d'origine ne sont pas supprimés."));
     QPushButton *removeOnly = box.addButton(tr("Retirer"), QMessageBox::AcceptRole);
     QPushButton *removeAndDelete = anyInVault
-        ? box.addButton(tr("Retirer et supprimer les copies"), QMessageBox::DestructiveRole)
+        ? box.addButton(tr("Retirer et supprimer les fichiers"), QMessageBox::DestructiveRole)
         : nullptr;
     box.addButton(tr("Annuler"), QMessageBox::RejectRole);
     box.setDefaultButton(removeOnly);
@@ -590,10 +739,89 @@ void LibraryPage::showContextMenu(const QPoint &pos)
                            emit AppEvents::instance()->openToolRequested(QStringLiteral("editor"), files);
                    });
     menu.addAction(icons::icon("star", theme::warning), tr("Favori"), this, &LibraryPage::toggleFavorite);
+    const int row = currentSourceRow();
+    if (row >= 0 && n == 1) {
+        const VideoItem &v = m_model->item(row);
+        if (v.kind() == int(vault::Kind::Video) && !v.missing)
+            menu.addAction(icons::icon("imaging/youtube", QColor(0xFF, 0x44, 0x44)), tr("Publier sur YouTube…"), this,
+                           &LibraryPage::publishSelected);
+        if (v.kind() == int(vault::Kind::Image) && !v.missing) {
+            menu.addAction(icons::icon("imaging/fillkey", QColor(0xF5, 0x9E, 0x0B)), tr("Créer Fill et Key"), this, [v] {
+                emit AppEvents::instance()->openToolRequested(QStringLiteral("fillkey"), {v.path});
+            });
+            menu.addAction(icons::icon("imaging/resize", QColor(0x38, 0xBD, 0xF8)), tr("Redimensionner"), this, [v] {
+                emit AppEvents::instance()->openToolRequested(QStringLiteral("resizer"), {v.path});
+            });
+        }
+        if (v.missing)
+            menu.addAction(icons::icon("search", theme::warning), tr("Localiser le fichier…"), this,
+                           &LibraryPage::locateSelected);
+    }
+    if (m_model->missingCount() > 0) {
+        menu.addSeparator();
+        menu.addAction(icons::icon("search", theme::warning), tr("Retrouver les fichiers introuvables…"), this,
+                       &LibraryPage::relinkMissing);
+        menu.addAction(icons::icon("x", theme::warning),
+                       tr("Retirer les %n fichier(s) introuvable(s)", nullptr, m_model->missingCount()), this, [this] {
+                           const int removed = m_model->removeMissing();
+                           emit AppEvents::instance()->statusMessage(
+                               tr("%n fichier(s) introuvable(s) retiré(s) du dépôt.", nullptr, removed));
+                           refreshTagFilter();
+                           updateDetails();
+                       });
+    }
     menu.addSeparator();
     menu.addAction(icons::icon("trash", theme::danger), tr("Retirer du dépôt"), this,
                    &LibraryPage::removeSelected);
     menu.exec(m_view->viewport()->mapToGlobal(pos));
+}
+
+void LibraryPage::publishSelected()
+{
+    const int row = currentSourceRow();
+    if (row < 0)
+        return;
+    const VideoItem v = m_model->item(row);
+    if (v.missing || v.kind() != int(vault::Kind::Video))
+        return;
+    auto *dialog = new YouTubeDialog(v.path, v.title, QString(), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    const QString id = v.id;
+    connect(dialog, &YouTubeDialog::published, this, [this, id](const QString &videoId) {
+        const int r = m_model->rowOf(id);
+        if (r >= 0)
+            m_model->setPublished(r, videoId);
+        emit AppEvents::instance()->statusMessage(tr("Vidéo publiée sur YouTube : https://youtu.be/%1").arg(videoId));
+    });
+    dialog->open();
+}
+
+void LibraryPage::relinkMissing()
+{
+    const QString dir = QFileDialog::getExistingDirectory(this, tr("Où chercher les fichiers introuvables ?"),
+                                                          QSettings().value("library/lastDir").toString());
+    if (dir.isEmpty())
+        return;
+    const int before = m_model->missingCount();
+    const int found = m_model->relinkMissing(dir);
+    emit AppEvents::instance()->statusMessage(
+        tr("%1 fichier(s) retrouvé(s) sur %2.").arg(found).arg(before));
+    updateDetails();
+}
+
+void LibraryPage::locateSelected()
+{
+    const int row = currentSourceRow();
+    if (row < 0)
+        return;
+    const VideoItem v = m_model->item(row);
+    const QString f = QFileDialog::getOpenFileName(this, tr("Localiser « %1 »").arg(QFileInfo(v.path).fileName()),
+                                                   QSettings().value("library/lastDir").toString());
+    if (f.isEmpty())
+        return;
+    if (!m_model->relink(row, f))
+        QMessageBox::warning(this, tr("Localiser le fichier"), tr("Ce fichier est déjà dans le dépôt."));
+    updateDetails();
 }
 
 bool LibraryPage::eventFilter(QObject *watched, QEvent *event)

@@ -362,7 +362,7 @@ QWidget *ConverterPage::buildQueuePanel()
             menu.addAction(icons::icon("folder"), tr("Ouvrir le dossier de sortie"), this, [job] {
                 QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(job.output).absolutePath()));
             });
-            menu.addAction(icons::icon("film"), tr("Ajouter au dépôt de vidéos"), this, [job] {
+            menu.addAction(icons::icon("film"), tr("Ajouter au dépôt de médias"), this, [job] {
                 emit AppEvents::instance()->openToolRequested(QStringLiteral("library"), {job.output});
             });
         }
@@ -521,7 +521,7 @@ QWidget *ConverterPage::buildSettingsPanel()
     auto *destBox = new QGroupBox(tr("DESTINATION"));
     auto *dv = new QVBoxLayout(destBox);
     m_sameFolder = new QCheckBox(tr("À côté du fichier source"));
-    m_addToLibrary = new QCheckBox(tr("Ajouter les fichiers convertis au dépôt de vidéos"));
+    m_addToLibrary = new QCheckBox(tr("Ajouter les fichiers convertis au dépôt de médias"));
     auto *dirRow = new QHBoxLayout;
     m_outputDir = new QLineEdit;
     m_browseOutput = ui::iconButton(QStringLiteral("folder"), tr("Choisir un dossier"));

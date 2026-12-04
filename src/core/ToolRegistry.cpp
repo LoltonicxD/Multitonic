@@ -6,9 +6,11 @@
 #include "tools/document/DocumentTool.h"
 #include "tools/downloader/DownloaderTool.h"
 #include "tools/editor/EditorTool.h"
+#include "tools/fillkey/FillKeyTool.h"
 #include "tools/library/LibraryTool.h"
 #include "tools/photo/PhotoTool.h"
 #include "tools/removebg/RemoveBgTool.h"
+#include "tools/resizer/ResizerTool.h"
 #include "tools/schema/SchemaTool.h"
 #include "tools/studio/StudioTool.h"
 
@@ -36,6 +38,8 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<AudioConvTool>());
     r.add(std::make_unique<RemoveBgTool>());
     r.add(std::make_unique<DocumentTool>());
+    r.add(std::make_unique<FillKeyTool>());
+    r.add(std::make_unique<ResizerTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 

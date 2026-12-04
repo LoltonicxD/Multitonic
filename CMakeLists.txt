@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.10.0
+    VERSION 0.11.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -142,3 +142,4 @@ include(src/tools/photo/photo.cmake)
 include(src/tools/studio/studio.cmake)
 include(src/tools/schema/schema.cmake)
 include(src/tools/utilities.cmake)
+include(src/tools/media.cmake)

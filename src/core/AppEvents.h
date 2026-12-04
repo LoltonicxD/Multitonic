@@ -20,6 +20,8 @@ signals:
     // Envoie des fichiers à un outil sans changer de page.
     void filesSentToTool(const QString &toolId, const QStringList &files);
     void appearanceChanged();
+    // Le dossier du dépôt de médias a changé (Paramètres ou page du dépôt).
+    void vaultDirectoryChanged();
     void conversionRunningChanged(bool running);
 
 public:

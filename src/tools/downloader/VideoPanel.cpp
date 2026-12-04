@@ -324,7 +324,7 @@ QWidget *VideoPanel::buildOptionsCard()
     dirRow->addWidget(m_outputDir, 1);
     dirRow->addWidget(browse);
     dv->addLayout(dirRow);
-    m_addToLibrary = new QCheckBox(tr("Ajouter les vidéos au dépôt de vidéos"));
+    m_addToLibrary = new QCheckBox(tr("Ajouter les vidéos au dépôt de médias"));
     dv->addWidget(m_addToLibrary);
     v->addWidget(destBox);
     v->addStretch();
