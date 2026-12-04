@@ -1,5 +1,7 @@
 #include "tools/schema/Painter.h"
 
+#include "tools/schema/Illustrations.h"
+
 #include <QFontMetricsF>
 #include <QLinearGradient>
 #include <QObject>
@@ -99,6 +101,82 @@ void drawPin(QPainter &p, const QPointF &c, const Port &port, bool used, bool ho
     }
 }
 
+// Appareil en vue photos : carte avec la photo (ou l'illustration), le nom et le modèle.
+void drawPictureDevice(QPainter &p, const Element &e, const Template &t, const Style &s, const DeviceState &state)
+{
+    const QSizeF size = geom::deviceSize(e);
+    const QRectF r(QPointF(0, 0), size);
+    const QColor accent = e.color.isValid() ? e.color : t.color;
+    const double radius = 10;
+
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.setPen(Qt::NoPen);
+    for (int i = 3; i >= 1; --i) {
+        p.setBrush(QColor(0, 0, 0, s.dark ? 26 : 10));
+        p.drawRoundedRect(r.translated(0, 2 + i).adjusted(-i, -i + 2, i, i), radius + i, radius + i);
+    }
+    QPainterPath body;
+    body.addRoundedRect(r, radius, radius);
+    p.setBrush(s.deviceFill);
+    p.drawPath(body);
+
+    // Zone image : fond doux légèrement teinté par la couleur d'accent.
+    const QRectF imageArea(0, 0, size.width(), geom::kPictureImageH);
+    p.save();
+    p.setClipPath(body);
+    QLinearGradient bg(0, 0, 0, imageArea.height());
+    const QColor top = s.dark ? QColor(0x2A, 0x30, 0x40) : QColor(0xEE, 0xF1, 0xF6);
+    const QColor bottom = s.dark ? QColor(0x1F, 0x24, 0x32) : QColor(0xE2, 0xE7, 0xEF);
+    bg.setColorAt(0, top);
+    bg.setColorAt(1, bottom);
+    p.setBrush(bg);
+    p.drawRect(imageArea);
+    p.setBrush(withAlpha(accent, s.dark ? 30 : 22));
+    p.drawRect(imageArea);
+    const QImage photo = photoImage(e.photo);
+    if (!photo.isNull()) {
+        // Photo personnalisée : remplit la zone en conservant ses proportions.
+        const QSizeF img = photo.size();
+        const double k = std::max(imageArea.width() / img.width(), imageArea.height() / img.height());
+        const QSizeF fit = img * k;
+        p.drawImage(QRectF(imageArea.center() - QPointF(fit.width() / 2, fit.height() / 2), fit), photo);
+    } else {
+        drawIllustration(p, t, imageArea.adjusted(10, 8, -10, -6));
+    }
+    // Bande d'accent sous l'image.
+    p.setBrush(accent);
+    p.drawRect(QRectF(0, imageArea.bottom(), size.width(), 3));
+    p.restore();
+
+    // Nom et modèle.
+    const QFont fLabel = font(13, true, true);
+    const QFont fModel = font(10);
+    const double tx = 10, tw = size.width() - 20;
+    p.setPen(s.text);
+    p.setFont(fLabel);
+    p.drawText(QRectF(tx, imageArea.bottom() + 6, tw, 18), Qt::AlignHCenter | Qt::AlignVCenter,
+               elided(e.label.isEmpty() ? t.shortName : e.label, fLabel, tw));
+    p.setPen(s.textMuted);
+    p.setFont(fModel);
+    p.drawText(QRectF(tx, imageArea.bottom() + 24, tw, 14), Qt::AlignHCenter | Qt::AlignVCenter,
+               elided(t.maker.isEmpty() ? t.name : t.maker + QStringLiteral(" · ") + t.name, fModel, tw));
+
+    p.setBrush(Qt::NoBrush);
+    if (state.selected) {
+        p.setPen(QPen(withAlpha(s.selection, 80), 6));
+        p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), radius + 1, radius + 1);
+        p.setPen(QPen(s.selection, 2));
+    } else if (state.connecting) {
+        p.setPen(QPen(withAlpha(s.selection, 160), 1.5, Qt::DashLine));
+    } else {
+        p.setPen(QPen(s.deviceBorder, 1));
+    }
+    p.drawRoundedRect(r, radius, radius);
+    p.restore();
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -110,6 +188,10 @@ void drawDevice(QPainter &p, const Element &e, const Style &s, const DeviceState
     const Template *t = e.tmpl();
     if (!t)
         return;
+    if (!e.detailed) {
+        drawPictureDevice(p, e, *t, s, state);
+        return;
+    }
     const QSizeF size = geom::deviceSize(e);
     const QRectF r(QPointF(0, 0), size);
     const QColor accent = e.color.isValid() ? e.color : t->color;
@@ -617,20 +699,20 @@ void drawStructure(QPainter &p, const Element &e, const Style &s, bool selected)
 // ---------------------------------------------------------------------------
 
 void drawCable(QPainter &p, const QPainterPath &path, const QColor &color, Qt::PenStyle style, bool selected,
-               bool hovered, const QString &label, const Style &s, bool arrow)
+               bool hovered, const QString &label, const Style &s, bool arrow, double width)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.setBrush(Qt::NoBrush);
     if (selected || hovered) {
-        p.setPen(QPen(withAlpha(selected ? s.selection : color, selected ? 110 : 70), 8, Qt::SolidLine, Qt::RoundCap,
-                      Qt::RoundJoin));
+        p.setPen(QPen(withAlpha(selected ? s.selection : color, selected ? 110 : 70), width + 6, Qt::SolidLine,
+                      Qt::RoundCap, Qt::RoundJoin));
         p.drawPath(path);
     }
     // Liseré sous le câble pour qu'il se détache des croisements.
-    p.setPen(QPen(s.canvas, 5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(s.canvas, width + 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.drawPath(path);
-    QPen pen(color, 2.2, style, Qt::RoundCap, Qt::RoundJoin);
+    QPen pen(color, width, style, Qt::RoundCap, Qt::RoundJoin);
     if (style == Qt::DashLine)
         pen.setDashPattern({4, 2.5});
     else if (style == Qt::DotLine)
@@ -772,6 +854,9 @@ void drawNote(QPainter &p, const Note &n, const Document &doc, const Style &s, b
                 const QSizeF fit = ss * k;
                 drawSymbol(p, t->symbol, QRectF(sample.center() - QPointF(fit.width() / 2, fit.height() / 2), fit),
                            s.fixtureBody, s.fixtureLine, QColor());
+            } else if (row.color.isValid()) {
+                p.setPen(QPen(row.color, 4, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(QPointF(sample.left(), sample.center().y()), QPointF(sample.right(), sample.center().y()));
             } else {
                 const auto &info = signalInfo(row.signal);
                 QPen pen(info.color, 2.4, info.style, Qt::RoundCap);
@@ -880,29 +965,8 @@ QPixmap templatePreview(const Template &t, int size, const Style &s)
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF box(1, 1, size - 2, size - 2);
     if (t.kind == Kind::Device) {
-        // Mini boîtier : en-tête coloré et quelques ports.
-        const QRectF body(3, size * 0.18, size - 6, size * 0.64);
-        p.setPen(QPen(s.deviceBorder, 1));
-        p.setBrush(s.deviceFill);
-        p.drawRoundedRect(body, 4, 4);
-        p.setPen(Qt::NoPen);
-        p.setBrush(t.color);
-        QPainterPath head;
-        head.addRoundedRect(QRectF(body.left(), body.top(), body.width(), body.height() * 0.34), 4, 4);
-        head.addRect(QRectF(body.left(), body.top() + body.height() * 0.2, body.width(), body.height() * 0.14));
-        p.drawPath(head.simplified());
-        int li = 0, ri = 0;
-        for (const auto &g : t.ports) {
-            if (g.count == 0)
-                continue;
-            int &idx = g.side == Side::Left ? li : ri;
-            if (idx >= 3)
-                continue;
-            const double y = body.top() + body.height() * (0.5 + idx * 0.16);
-            p.setBrush(signalInfo(g.signal).color);
-            p.drawEllipse(QPointF(g.side == Side::Left ? body.left() : body.right(), y), 2.6, 2.6);
-            ++idx;
-        }
+        // Illustration de l'appareil.
+        drawIllustration(p, t, box.adjusted(1, size * 0.08, -1, -size * 0.08));
     } else if (t.kind == Kind::Fixture) {
         Element e;
         e.templateId = t.id;

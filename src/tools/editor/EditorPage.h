@@ -24,8 +24,10 @@ class MediaPool;
 class PreviewEngine;
 class PreviewWidget;
 class ProjectPanel;
+class SubtitlePanel;
 class TextPanel;
 class TransitionPanel;
+class ZoomPanel;
 
 // Outil « Montage vidéo » : médias, aperçu, inspecteur et timeline.
 class EditorPage : public ToolPage
@@ -99,6 +101,13 @@ private:
     QJsonObject projectFileJson() const;
 
     void exportVideo();
+    // Sous-titres
+    void generateSubtitles();
+    void importSubtitles();
+    void exportSubtitles();
+    void clearSubtitles();
+    void refreshZoomPlayhead();
+    void setZoomPicking(bool on);
     void updateEffectThumbnails();
     void stepFrames(int frames);
 
@@ -132,6 +141,8 @@ private:
     AudioPanel *m_audioPanel;
     TransitionPanel *m_transitionPanel;
     EffectsPanel *m_effectsPanel;
+    ZoomPanel *m_zoomPanel;
+    SubtitlePanel *m_subtitlePanel;
     qint64 m_effectThumbKey = 0;
     TimelineWidget *m_timeline;
     QToolButton *m_splitButton, *m_deleteButton, *m_duplicateButton;

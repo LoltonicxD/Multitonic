@@ -1,6 +1,7 @@
 #include "tools/schema/Panels.h"
 
 #include "core/Theme.h"
+#include "tools/schema/Illustrations.h"
 #include "tools/schema/Painter.h"
 #include "tools/schema/Scene.h"
 
@@ -8,6 +9,11 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QMessageBox>
+#include <QSettings>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -22,6 +28,8 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <functional>
 
 namespace mt::schema {
 
@@ -127,6 +135,31 @@ void setSwatch(QPushButton *b, const QColor &c)
     else
         b->setStyleSheet({});
     b->setText(c.isValid() ? QString() : QObject::tr("Par défaut"));
+}
+
+// Rangée de pastilles de couleur ; « pick » reçoit la couleur choisie.
+QWidget *paletteRow(const QColor &current, const std::function<void(const QColor &)> &pick)
+{
+    auto *w = new QWidget;
+    auto *g = new QGridLayout(w);
+    g->setContentsMargins(0, 0, 0, 0);
+    g->setSpacing(4);
+    const auto colors = Scene::linePalette();
+    for (int i = 0; i < colors.size(); ++i) {
+        const QColor c = colors[i];
+        auto *b = new QPushButton;
+        b->setFixedSize(22, 22);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setToolTip(c.name());
+        const bool on = current.isValid() && current.rgb() == c.rgb();
+        b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border-radius: 11px; border: %2; padding: 0; "
+                                        "min-height: 0; }")
+                             .arg(c.name(), on ? QStringLiteral("3px solid palette(highlight)")
+                                               : QStringLiteral("1px solid rgba(128,128,128,0.6)")));
+        QObject::connect(b, &QPushButton::clicked, w, [pick, c] { pick(c); });
+        g->addWidget(b, i / 6, i % 6);
+    }
+    return w;
 }
 
 struct Gel
@@ -450,8 +483,13 @@ void Inspector::buildDocument(QVBoxLayout *l)
         box->setWordWrap(true);
         l->addWidget(box);
     }
-    l->addWidget(muted(tr("Astuce : tirez un câble depuis un port vers un autre port. Les ports compatibles "
-                          "s'allument. Sélectionnez un câble puis glissez-le pour déplacer son coude.")));
+    if (d.mode == Mode::Video)
+        l->addWidget(muted(tr("Astuce : activez « Tracer un câble » (touche L) puis glissez d'un appareil à un "
+                              "autre, ou partez des pastilles au bord d'un appareil. La couleur et l'épaisseur se "
+                              "choisissent dans la barre d'outils.")));
+    else
+        l->addWidget(muted(tr("Astuce : tirez un câble depuis un port vers un autre port. Les ports compatibles "
+                              "s'allument. Sélectionnez un câble puis glissez-le pour déplacer son coude.")));
 }
 
 void Inspector::buildElement(QVBoxLayout *l, const QString &uid)
@@ -522,6 +560,117 @@ void Inspector::buildElement(QVBoxLayout *l, const QString &uid)
         f->addRow(tr("Couleur"), colorRow);
         l->addLayout(f);
 
+        // Photo de l'appareil (ou illustration dessinée par défaut).
+        l->addWidget(section(tr("Photo")));
+        auto *preview = new QLabel;
+        preview->setAlignment(Qt::AlignCenter);
+        preview->setMinimumHeight(110);
+        preview->setObjectName(QStringLiteral("PhotoPreview"));
+        {
+            const qreal dpr = devicePixelRatioF();
+            QPixmap pm(QSize(240, 110) * dpr);
+            pm.setDevicePixelRatio(dpr);
+            pm.fill(Qt::transparent);
+            QPainter pp(&pm);
+            pp.setRenderHint(QPainter::Antialiasing);
+            pp.setRenderHint(QPainter::SmoothPixmapTransform);
+            const QImage img = photoImage(e->photo);
+            const QRectF area(0, 0, 240, 110);
+            if (!img.isNull()) {
+                const double k = std::min(area.width() / img.width(), area.height() / img.height());
+                const QSizeF fit = QSizeF(img.size()) * k;
+                pp.drawImage(QRectF(area.center() - QPointF(fit.width() / 2, fit.height() / 2), fit), img);
+            } else {
+                drawIllustration(pp, *t, area.adjusted(20, 6, -20, -6));
+            }
+            pp.end();
+            preview->setPixmap(pm);
+        }
+        l->addWidget(preview);
+        l->addWidget(muted(e->photo.isEmpty() ? tr("Illustration dessinée d'après l'appareil. Ajoutez votre propre "
+                                                   "photo pour un rendu réaliste.")
+                                              : tr("Photo personnalisée, enregistrée dans le schéma.")));
+        auto *photoRow = new QHBoxLayout;
+        auto *choose = new QPushButton(e->photo.isEmpty() ? tr("Choisir une photo…") : tr("Changer…"));
+        connect(choose, &QPushButton::clicked, this, [this, uid] {
+            QSettings st;
+            const QString dir = st.value(QStringLiteral("schema/photoDir")).toString();
+            QStringList patterns;
+            for (const QByteArray &fmt : QImageReader::supportedImageFormats())
+                patterns << QStringLiteral("*.") + QString::fromLatin1(fmt);
+            const QString path = QFileDialog::getOpenFileName(this, tr("Photo de l'appareil"), dir,
+                                                              tr("Images (%1)").arg(patterns.join(QLatin1Char(' '))));
+            if (path.isEmpty())
+                return;
+            st.setValue(QStringLiteral("schema/photoDir"), QFileInfo(path).absolutePath());
+            QImageReader reader(path);
+            reader.setAutoTransform(true);
+            const QImage img = reader.read();
+            if (img.isNull()) {
+                QMessageBox::warning(this, tr("Photo"), tr("Impossible de lire cette image : %1").arg(reader.errorString()));
+                return;
+            }
+            Element *el = m_scene->doc().element(uid);
+            if (!el)
+                return;
+            el->photo = encodePhoto(img);
+            // Mémorisée pour les prochains appareils du même modèle.
+            setLibraryPhoto(el->templateId, el->photo);
+            m_scene->refreshElement(uid);
+            m_scene->commit();
+            scheduleRefresh();
+        });
+        photoRow->addWidget(choose, 1);
+        if (!e->photo.isEmpty()) {
+            auto *remove = new QPushButton(tr("Retirer"));
+            remove->setToolTip(tr("Revenir à l'illustration"));
+            connect(remove, &QPushButton::clicked, this, [this, uid] {
+                Element *el = m_scene->doc().element(uid);
+                if (!el)
+                    return;
+                el->photo.clear();
+                setLibraryPhoto(el->templateId, {});
+                m_scene->refreshElement(uid);
+                m_scene->commit();
+                scheduleRefresh();
+            });
+            photoRow->addWidget(remove);
+        }
+        l->addLayout(photoRow);
+        // Appliquer la photo aux autres appareils du même modèle déjà posés.
+        int same = 0;
+        for (const auto &o : m_scene->doc().elements)
+            if (o.uid != uid && o.templateId == e->templateId && o.photo != e->photo)
+                ++same;
+        if (same > 0) {
+            auto *all = new QPushButton(tr("Appliquer aux %n autre(s) %1", nullptr, same).arg(t->shortName));
+            connect(all, &QPushButton::clicked, this, [this, uid] {
+                const Element *el = m_scene->doc().element(uid);
+                if (!el)
+                    return;
+                const QByteArray photo = el->photo;
+                const QString tid = el->templateId;
+                for (auto &o : m_scene->doc().elements)
+                    if (o.templateId == tid)
+                        o.photo = photo;
+                m_scene->refreshAll();
+                m_scene->commit();
+                scheduleRefresh();
+            });
+            l->addWidget(all);
+        }
+        auto *detailed = new QCheckBox(tr("Afficher les ports (vue détaillée)"));
+        detailed->setChecked(e->detailed);
+        connect(detailed, &QCheckBox::toggled, this, [this, uid](bool on) {
+            if (Element *el = m_scene->doc().element(uid)) {
+                el->detailed = on;
+                m_scene->refreshAll();
+                m_scene->commit();
+                scheduleRefresh();
+            }
+        });
+        l->addWidget(detailed);
+
         // Nombre de ports réglable.
         bool any = false;
         auto *pf = form();
@@ -546,7 +695,7 @@ void Inspector::buildElement(QVBoxLayout *l, const QString &uid)
             });
             pf->addRow(name.trimmed() + QStringLiteral(" (%1)").arg(signalInfo(g.signal).name.section(' ', 0, 0)), s);
         }
-        if (any) {
+        if (any && e->detailed) {
             l->addWidget(section(tr("Ports")));
             l->addLayout(pf);
         }
@@ -559,6 +708,12 @@ void Inspector::buildElement(QVBoxLayout *l, const QString &uid)
             if (!from && c.toEl != uid)
                 continue;
             const Element *other = d.element(from ? c.toEl : c.fromEl);
+            if (c.isSimple()) {
+                links << QStringLiteral("<span style='color:%1'>●</span> %2 — %3")
+                             .arg(c.color.name(), (c.label.isEmpty() ? tr("Liaison") : c.label).toHtmlEscaped(),
+                                  other ? other->label.toHtmlEscaped() : tr("point libre"));
+                continue;
+            }
             const auto mine = e->port(from ? c.fromPort : c.toPort);
             const auto theirs = other ? other->port(from ? c.toPort : c.fromPort) : std::nullopt;
             if (!other || !mine || !theirs)
@@ -569,7 +724,9 @@ void Inspector::buildElement(QVBoxLayout *l, const QString &uid)
                               theirs->label.toHtmlEscaped());
         }
         l->addWidget(section(tr("Liaisons (%1)").arg(links.size())));
-        auto *ll = muted(links.isEmpty() ? tr("Aucun câble. Tirez depuis un port pour relier cet appareil.")
+        auto *ll = muted(links.isEmpty() ? (e->detailed ? tr("Aucun câble. Tirez depuis un port pour relier cet appareil.")
+                                                        : tr("Aucun câble. Glissez depuis une pastille au bord de "
+                                                             "l'appareil pour tracer un câble."))
                                          : links.join(QStringLiteral("<br>")));
         ll->setTextFormat(Qt::RichText);
         l->addWidget(ll);
@@ -701,6 +858,10 @@ void Inspector::buildCable(QVBoxLayout *l, const QString &uid)
         return;
     const Element *a = d.element(c->fromEl);
     const Element *b = d.element(c->toEl);
+    if (c->isSimple()) {
+        buildLine(l, uid);
+        return;
+    }
     const auto pa = a ? a->port(c->fromPort) : std::nullopt;
     const auto pb = b ? b->port(c->toPort) : std::nullopt;
     if (!pa || !pb)
@@ -782,6 +943,105 @@ void Inspector::buildCable(QVBoxLayout *l, const QString &uid)
     });
     l->addWidget(straighten);
     l->addWidget(muted(tr("Glissez le câble sélectionné pour déplacer son coude.")));
+}
+
+void Inspector::buildLine(QVBoxLayout *l, const QString &uid)
+{
+    Document &d = m_scene->doc();
+    Cable *c = d.cable(uid);
+    if (!c)
+        return;
+    const Element *a = d.element(c->fromEl);
+    const Element *b = d.element(c->toEl);
+    l->addWidget(section(tr("Câble")));
+    auto *route = muted(QStringLiteral("<b>%1</b> — <b>%2</b>")
+                            .arg(a ? a->label.toHtmlEscaped() : tr("point libre"),
+                                 b ? b->label.toHtmlEscaped() : tr("point libre")));
+    route->setTextFormat(Qt::RichText);
+    l->addWidget(route);
+
+    auto *f = form();
+    auto *label = new QLineEdit(c->label);
+    label->setPlaceholderText(tr("Vidéo, son, réseau, PGM…"));
+    m_firstText = label;
+    connect(label, &QLineEdit::textEdited, this, [this, uid](const QString &s) {
+        if (Cable *cc = m_scene->doc().cable(uid)) {
+            cc->label = s;
+            m_scene->refreshCable(uid);
+        }
+    });
+    connect(label, &QLineEdit::editingFinished, m_scene, &Scene::commit);
+    f->addRow(tr("Nom"), label);
+
+    auto applyColor = [this, uid](const QColor &col) {
+        if (Cable *cc = m_scene->doc().cable(uid)) {
+            cc->color = col;
+            m_scene->setLineColor(col);
+            m_scene->refreshCable(uid);
+            m_scene->commit();
+            scheduleRefresh();
+        }
+    };
+    auto *colors = new QVBoxLayout;
+    colors->setSpacing(6);
+    colors->addWidget(paletteRow(c->color, applyColor));
+    auto *custom = new QPushButton;
+    setSwatch(custom, c->color);
+    custom->setToolTip(tr("Autre couleur…"));
+    connect(custom, &QPushButton::clicked, this, [this, uid, applyColor] {
+        const Cable *cc = m_scene->doc().cable(uid);
+        if (!cc)
+            return;
+        const QColor col = QColorDialog::getColor(cc->color, this, tr("Couleur du câble"));
+        if (col.isValid())
+            applyColor(col);
+    });
+    colors->addWidget(custom);
+    f->addRow(tr("Couleur"), colors);
+
+    auto *width = dspin(1, 12, 1, c->width, QStringLiteral(" px"));
+    connect(width, &QDoubleSpinBox::valueChanged, this, [this, uid](double v) {
+        if (Cable *cc = m_scene->doc().cable(uid)) {
+            cc->width = v;
+            m_scene->setLineWidth(v);
+            m_scene->refreshCable(uid);
+            m_scene->commit();
+        }
+    });
+    f->addRow(tr("Épaisseur"), width);
+
+    auto *dash = new QComboBox;
+    dash->addItem(tr("Plein"), 0);
+    dash->addItem(tr("Tirets"), 1);
+    dash->addItem(tr("Pointillés"), 2);
+    dash->setCurrentIndex(dash->findData(c->dash));
+    connect(dash, &QComboBox::activated, this, [this, uid, dash](int i) {
+        if (Cable *cc = m_scene->doc().cable(uid)) {
+            cc->dash = dash->itemData(i).toInt();
+            m_scene->refreshCable(uid);
+            m_scene->commit();
+        }
+    });
+    f->addRow(tr("Trait"), dash);
+
+    auto *style = new QComboBox;
+    style->addItem(tr("Angles droits"), int(CableStyle::Orthogonal));
+    style->addItem(tr("Courbe"), int(CableStyle::Curved));
+    style->addItem(tr("Ligne droite"), int(CableStyle::Straight));
+    style->setCurrentIndex(style->findData(int(c->style)));
+    connect(style, &QComboBox::activated, this, [this, uid, style](int i) {
+        if (Cable *cc = m_scene->doc().cable(uid)) {
+            cc->style = CableStyle(style->itemData(i).toInt());
+            m_scene->refreshCable(uid);
+            m_scene->commit();
+        }
+    });
+    f->addRow(tr("Tracé"), style);
+    l->addLayout(f);
+    l->addWidget(muted(c->fromEl.isEmpty() || c->toEl.isEmpty()
+                           ? tr("Glissez la pastille d'une extrémité libre pour la déplacer.")
+                           : tr("Le câble suit les appareils quand vous les déplacez. Glissez-le une fois "
+                                "sélectionné pour déplacer son coude.")));
 }
 
 void Inspector::buildNote(QVBoxLayout *l, const QString &uid)

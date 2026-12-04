@@ -22,6 +22,9 @@ public:
     void setMessage(const QString &message);
     // Indication « Original » pendant la comparaison avant / après.
     void setBadge(const QString &badge);
+    // Mode « choisir un point » (zoom) : le prochain clic dans l'image émet pointPicked.
+    void setPickMode(bool on);
+    bool pickMode() const { return m_pick; }
 
     QSize sizeHint() const override { return {640, 360}; }
     QSize minimumSizeHint() const override { return {240, 140}; }
@@ -30,6 +33,8 @@ signals:
     void textClicked(const QString &id);
     void textMoved(const QString &id, const QPointF &position);
     void textEditRequested(const QString &id);
+    // Point cliqué en mode « choisir un point », en fraction de l'image affichée.
+    void pointPicked(const QPointF &point);
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -53,6 +58,7 @@ private:
     QString m_dragId;
     QPointF m_dragOffset;
     bool m_guideX = false, m_guideY = false;
+    bool m_pick = false;
 };
 
 } // namespace mt::editor

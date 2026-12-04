@@ -13,7 +13,7 @@ class MediaPool;
 
 struct Selection
 {
-    enum Type { None, Video, Text, Audio, Transition };
+    enum Type { None, Video, Text, Audio, Transition, Subtitle };
     Type type = None;
     QString id; // pour une transition : identifiant du clip qui la précède
 
@@ -22,13 +22,13 @@ struct Selection
     bool operator!=(const Selection &o) const { return !(*this == o); }
 };
 
-// Timeline à trois pistes (textes, vidéo principale magnétique, audio), façon éditeur mobile :
+// Timeline à quatre pistes (textes, sous-titres, vidéo principale magnétique, audio), façon éditeur mobile :
 // cliquer pour sélectionner, glisser pour déplacer, tirer les bords pour raccourcir.
 class TimelineWidget : public QWidget
 {
     Q_OBJECT
 public:
-    enum Track { TextTrack, VideoTrack, AudioTrack };
+    enum Track { TextTrack, VideoTrack, AudioTrack, SubtitleTrack };
 
     explicit TimelineWidget(MediaPool *media, QWidget *parent = nullptr);
 
@@ -44,8 +44,8 @@ public:
     void zoomOut();
     void zoomToFit();
 
-    QSize sizeHint() const override { return {900, 232}; }
-    QSize minimumSizeHint() const override { return {400, 220}; }
+    QSize sizeHint() const override { return {900, 262}; }
+    QSize minimumSizeHint() const override { return {400, 250}; }
 
 signals:
     void seekRequested(double t);
@@ -53,6 +53,7 @@ signals:
     void videoMoved(const QString &id, int newIndex);
     void videoTrimmed(const QString &id, double in, double out);
     void textTimingChanged(const QString &id, double start, double duration);
+    void subtitleTimingChanged(const QString &id, double start, double duration);
     void audioTimingChanged(const QString &id, double start, double in, double out);
     void filesDropped(const QStringList &paths, int track, double time, int insertIndex);
     void contextMenuRequested(const mt::editor::Selection &s, const QPoint &globalPos, double time);
@@ -88,7 +89,7 @@ private:
     double timeAt(int x) const;
     // Rectangle d'affichage d'un clip vidéo (le recouvrement d'une transition est partagé au milieu).
     QRectF videoRect(const EditProject &p, int i) const;
-    QRectF textRect(const TextClip &t) const;
+    QRectF textRect(const TextClip &t, Track track = TextTrack) const;
     QRectF audioRect(const AudioClip &a) const;
     QRectF transitionBadge(const EditProject &p, int i) const;
     Hit hitTest(const QPoint &pos) const;
@@ -101,7 +102,7 @@ private:
 
     void paintRuler(QPainter &p);
     void paintVideoClip(QPainter &p, const EditProject &proj, int i, bool selected, bool ghost = false);
-    void paintTextClip(QPainter &p, const TextClip &t, bool selected);
+    void paintTextClip(QPainter &p, const TextClip &t, bool selected, bool subtitle = false);
     void paintAudioClip(QPainter &p, const AudioClip &a, bool selected);
 
     QPointer<MediaPool> m_media;

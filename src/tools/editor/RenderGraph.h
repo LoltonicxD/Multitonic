@@ -69,6 +69,9 @@ QStringList exportArguments(const EditProject &project, const ExportSettings &se
 QStringList audioPreviewArguments(const EditProject &project, double start, QString *error = nullptr,
                                   double maxSeconds = 0);
 
+// Son de tout le montage pour la reconnaissance vocale : mono 16 kHz, flottants 32 bits, sur la sortie standard.
+QStringList speechAudioArguments(const EditProject &project, QString *error = nullptr, double *duration = nullptr);
+
 // Aperçu vidéo d'un clip : images brutes RGBA de taille « frame » sur la sortie standard.
 // singleFrame = une seule image (déplacement de la tête de lecture), sinon un flux continu.
 QStringList clipFrameArguments(const VideoClip &clip, const QSize &frame, double fps, double sourceTime,

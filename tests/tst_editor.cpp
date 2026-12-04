@@ -6,8 +6,11 @@
 #include "tools/editor/Effects.h"
 #include "tools/editor/Fonts.h"
 #include "tools/editor/RenderGraph.h"
+#include "tools/editor/SpeechRecognizer.h"
+#include "tools/editor/Subtitles.h"
 #include "tools/editor/TextRenderer.h"
 #include "tools/editor/Transitions.h"
+#include "tools/editor/ZoomMotion.h"
 
 #include <QJsonDocument>
 #include <QProcess>
@@ -728,6 +731,335 @@ private slots:
         // Aperçu vidéo d'un clip : une image brute exactement.
         QVERIFY(runFfmpeg(render::clipFrameArguments(p.video[1], QSize(320, 180), 25, 1.0, true), &raw));
         QCOMPARE(raw.size(), 320 * 180 * 4);
+    }
+
+    // ----- Zooms animés -----
+
+    void zoomEvaluatesKeyframes()
+    {
+        ZoomKey a;
+        a.time = 0;
+        a.scale = 1;
+        a.ease = ZoomEase::Linear;
+        ZoomKey b;
+        b.time = 2;
+        b.scale = 2;
+        b.center = QPointF(1, 0.5);
+        QVector<ZoomKey> keys{b, a}; // dans le désordre : normalize trie
+        zoom::normalize(keys);
+        QCOMPARE(keys.first().time, 0.0);
+        QVERIFY(close(zoom::evaluate(keys, -1).scale, 1));
+        QVERIFY(close(zoom::evaluate(keys, 1).scale, 1.5));
+        QVERIFY(close(zoom::evaluate(keys, 1).center.x(), 0.75));
+        QVERIFY(close(zoom::evaluate(keys, 5).scale, 2));
+        // Le cadre reste dans l'image même en visant le bord.
+        const QRectF r = zoom::sourceRect(zoom::evaluate(keys, 2));
+        QVERIFY(close(r.width(), 0.5));
+        QVERIFY(close(r.right(), 1.0));
+        QVERIFY(close(r.top(), 0.25));
+        // Courbes : bornes respectées et monotones.
+        for (const zoom::EaseKind &e : zoom::eases()) {
+            QVERIFY(close(zoom::ease(e.id, 0), 0));
+            QVERIFY(close(zoom::ease(e.id, 1), 1));
+            double prev = 0;
+            for (int i = 0; i <= 20; ++i) {
+                const double v = zoom::ease(e.id, i / 20.0);
+                QVERIFY(v >= prev - 1e-9);
+                prev = v;
+            }
+        }
+        QVERIFY(!zoom::isActive({}));
+        QVERIFY(zoom::filter({}, 30).isEmpty());
+    }
+
+    void zoomPresetsAreValid()
+    {
+        for (const zoom::Preset &pr : zoom::presets()) {
+            for (const double len : {0.3, 3.0, 60.0}) {
+                const QVector<ZoomKey> keys = zoom::makePreset(pr.id, len, 70, QPointF(0.3, 0.6));
+                QVERIFY2(keys.size() >= 2, qPrintable(pr.id));
+                QVERIFY2(keys.size() <= zoom::kMaxKeys, qPrintable(pr.id));
+                QVERIFY2(zoom::isActive(keys), qPrintable(pr.id));
+                for (int i = 0; i < keys.size(); ++i) {
+                    QVERIFY(keys[i].time >= 0 && keys[i].time <= len + 1e-9);
+                    QVERIFY(keys[i].scale >= zoom::kMinScale && keys[i].scale <= zoom::kMaxScale);
+                    if (i > 0)
+                        QVERIFY(keys[i].time > keys[i - 1].time);
+                }
+            }
+        }
+        // Le zoom sur un point finit centré sur ce point.
+        const QVector<ZoomKey> focus = zoom::makePreset("focus", 4, 100, QPointF(0.2, 0.8));
+        QCOMPARE(focus.last().center, QPointF(0.2, 0.8));
+        QVERIFY(focus.last().scale > 2);
+    }
+
+    void zoomKeysRoundTripThroughJson()
+    {
+        EditProject p;
+        VideoClip c = videoClip(0, 4);
+        c.zoomKeys = zoom::makePreset("in_out", 4, 50, QPointF(0.4, 0.4));
+        c.zoomKeys[0].ease = ZoomEase::EaseOut;
+        p.video << c;
+        const EditProject back = EditProject::fromJson(p.toJson());
+        QCOMPARE(back.video.first().zoomKeys.size(), c.zoomKeys.size());
+        QVERIFY(back.video.first().zoomKeys == c.zoomKeys);
+        QVERIFY(back == p);
+    }
+
+    void zoomPreviewMatchesExport()
+    {
+        if (!ffmpeg::isAvailable())
+            QSKIP("FFmpeg absent");
+        QTemporaryDir dir;
+        const QSize size(160, 90);
+        const QImage src = testImage(size).convertToFormat(QImage::Format_RGB888);
+        const QString png = dir.filePath("src.png");
+        QVERIFY(src.save(png));
+        ZoomKey a;
+        a.center = QPointF(0.3, 0.4);
+        a.ease = ZoomEase::Smooth;
+        ZoomKey b;
+        b.time = 1;
+        b.scale = 2.2;
+        b.center = QPointF(0.8, 0.7);
+        b.ease = ZoomEase::EaseOut;
+        ZoomKey c;
+        c.time = 1.6;
+        c.scale = 1.4;
+        c.center = QPointF(0.5, 0.5);
+        const QVector<ZoomKey> keys{a, b, c};
+        const QString f = zoom::filter(keys, 10);
+        QVERIFY(!f.isEmpty());
+        for (const int frame : {0, 4, 7, 10, 13, 19}) {
+            QByteArray raw;
+            QVERIFY2(runFfmpeg({"-hide_banner", "-loglevel", "error", "-loop", "1", "-framerate", "10", "-t", "2",
+                                "-i", png, "-filter_complex",
+                                QStringLiteral("[0:v]format=gbrp,%1,trim=start_frame=%2,format=rgb24[out]").arg(f).arg(frame),
+                                "-map", "[out]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"},
+                               &raw),
+                     qPrintable(f));
+            QCOMPARE(raw.size(), size.width() * size.height() * 3);
+            const QImage exported(reinterpret_cast<const uchar *>(raw.constData()), size.width(), size.height(),
+                                  size.width() * 3, QImage::Format_RGB888);
+            QImage preview = src.convertToFormat(QImage::Format_RGBX8888);
+            zoom::apply(preview, keys, frame / 10.0);
+            const double diff = meanDiff(preview, exported);
+            QVERIFY2(diff < 10, qPrintable(QStringLiteral("image %1 : écart moyen %2").arg(frame).arg(diff)));
+        }
+    }
+
+    // ----- Sous-titres -----
+
+    void srtRoundTrip()
+    {
+        QCOMPARE(subtitles::srtTime(3723.456), QStringLiteral("01:02:03,456"));
+        TextClip a;
+        a.text = "Bonjour à tous";
+        a.start = 1.2;
+        a.duration = 1.5;
+        TextClip b;
+        b.text = "Deuxième ligne\net suite";
+        b.start = 3;
+        b.duration = 2.25;
+        const QString srt = subtitles::toSrt({b, a});
+        QVERIFY(srt.startsWith("1\n00:00:01,200 --> 00:00:02,700\nBonjour à tous\n\n2\n"));
+        const QVector<TextClip> back = subtitles::fromSrt(srt);
+        QCOMPARE(back.size(), 2);
+        QCOMPARE(back[0].text, a.text);
+        QCOMPARE(back[1].text, b.text);
+        QVERIFY(close(back[1].start, 3));
+        QVERIFY(close(back[1].duration, 2.25));
+        // WebVTT simple, fins de ligne Windows et balises.
+        const QVector<TextClip> vtt = subtitles::fromSrt(
+            "WEBVTT\r\n\r\n00:01.500 --> 00:03.000\r\n<i>Salut</i>\r\n\r\nbad --> block\r\nx\r\n");
+        QCOMPARE(vtt.size(), 1);
+        QCOMPARE(vtt[0].text, QStringLiteral("Salut"));
+        QVERIFY(close(vtt[0].start, 1.5));
+        QString err;
+        QVERIFY(subtitles::fromSrt("rien", &err).isEmpty());
+        QVERIFY(!err.isEmpty());
+    }
+
+    void cuesFromRecognizedSegments()
+    {
+        QVector<subtitles::Segment> segs;
+        segs.append({0.0, 4.0, "  Bonjour et bienvenue dans cette vidéo consacrée au montage  "});
+        segs.append({4.1, 4.3, "Oui."});
+        segs.append({6.0, 7.0, "[Musique]"});
+        segs.append({8.0, 9.0, "Fin"});
+        subtitles::CueOptions opt;
+        opt.maxChars = 24;
+        const QVector<TextClip> cues = subtitles::cuesFromSegments(segs, opt);
+        QVERIFY(cues.size() >= 4);
+        for (int i = 0; i < cues.size(); ++i) {
+            QVERIFY2(cues[i].text.size() <= 24 + 6, qPrintable(cues[i].text));
+            QVERIFY(cues[i].duration >= EditProject::kMinClip);
+            if (i > 0)
+                QVERIFY(cues[i].start >= cues[i - 1].end() - 1e-9);
+            QVERIFY(!cues[i].text.contains("Musique"));
+        }
+        // Le premier segment est découpé au prorata du texte, sans perdre de mots.
+        QString joined;
+        for (const TextClip &c : cues)
+            if (c.start < 4.0)
+                joined += (joined.isEmpty() ? "" : " ") + c.text.simplified();
+        QCOMPARE(joined, QStringLiteral("Bonjour et bienvenue dans cette vidéo consacrée au montage"));
+        // « Oui. » trop court est allongé jusqu'à la durée minimale.
+        bool found = false;
+        for (const TextClip &c : cues)
+            if (c.text == "Oui.") {
+                found = true;
+                QVERIFY(c.duration >= 0.59);
+            }
+        QVERIFY(found);
+        QCOMPARE(subtitles::wrapLines("un deux trois quatre cinq six", 12), QStringLiteral("un deux trois\nquatre cinq six"));
+        QCOMPARE(subtitles::wrapLines("court", 12), QStringLiteral("court"));
+    }
+
+    void subtitlesInProject()
+    {
+        EditProject p;
+        p.video << videoClip(0, 6);
+        TextClip a;
+        a.id = "a";
+        a.text = "un deux trois quatre";
+        a.start = 1;
+        a.duration = 2;
+        TextClip b;
+        b.id = "b";
+        b.text = "cinq";
+        b.start = 2.5; // chevauche a
+        b.duration = 1;
+        p.subtitles << b << a;
+        p.subtitleStyle = subtitles::styles().at(1).look;
+        p.sanitize();
+        QCOMPARE(p.subtitles[0].id, QStringLiteral("a"));
+        QVERIFY(close(p.subtitles[0].end(), 2.5));
+        // La réplique stylée garde son texte et prend l'apparence commune.
+        const TextClip styled = p.styledSubtitle(0);
+        QCOMPARE(styled.text, a.text);
+        QVERIFY(styled.background);
+        // Coupure au milieu : les mots sont partagés.
+        const QString id = p.splitSubtitle("a", 1.75);
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(p.subtitles.size(), 3);
+        QCOMPARE(p.subtitles[0].text + " " + p.subtitles[1].text, a.text);
+        // Enregistrement et relecture.
+        const EditProject back = EditProject::fromJson(p.toJson());
+        QCOMPARE(back.subtitles.size(), 3);
+        QCOMPARE(back.subtitles[1].text, p.subtitles[1].text);
+        QVERIFY(back.subtitleStyle.background);
+        QVERIFY(back == p);
+        // Un ancien projet sans sous-titres garde le style par défaut.
+        QJsonObject old = p.toJson();
+        old.remove("subtitles");
+        old.remove("subtitleStyle");
+        const EditProject legacy = EditProject::fromJson(old);
+        QVERIFY(legacy.subtitles.isEmpty());
+        QCOMPARE(legacy.subtitleStyle.position, EditProject::defaultSubtitleStyle().position);
+    }
+
+    void speechRecognitionHandlesMissingModel()
+    {
+        RecognitionOptions o;
+        o.modelPath = QStringLiteral("/nexiste/pas/ggml-base.bin");
+        const RecognitionResult r = transcribe(QVector<float>(16000, 0.0f), o);
+        QVERIFY(!r.error.isEmpty());
+        QVERIFY(r.segments.isEmpty());
+        QVERIFY(!subtitles::models().isEmpty());
+        for (const subtitles::Model &m : subtitles::models())
+            QVERIFY(m.url().startsWith("https://huggingface.co/"));
+        QCOMPARE(subtitles::languages().first().code, QString());
+#ifdef MULTITONIC_HAS_WHISPER
+        QVERIFY(SpeechRecognizer::isAvailable());
+#endif
+        // Transcription réelle si un modèle est fourni (MULTITONIC_WHISPER_MODEL + MULTITONIC_WHISPER_WAV).
+        const QString model = qEnvironmentVariable("MULTITONIC_WHISPER_MODEL");
+        const QString wav = qEnvironmentVariable("MULTITONIC_WHISPER_WAV");
+        if (model.isEmpty() || wav.isEmpty() || !ffmpeg::isAvailable())
+            return;
+        QByteArray raw;
+        QVERIFY(runFfmpeg({"-loglevel", "error", "-i", wav, "-f", "f32le", "-ac", "1", "-ar", "16000", "pipe:1"}, &raw));
+        QVector<float> pcm(raw.size() / 4);
+        memcpy(pcm.data(), raw.constData(), size_t(pcm.size()) * 4);
+        o.modelPath = model;
+        o.language = qEnvironmentVariable("MULTITONIC_WHISPER_LANG");
+        int last = -1;
+        const RecognitionResult real = transcribe(pcm, o, [&last](int v) { last = v; });
+        QVERIFY2(real.error.isEmpty(), qPrintable(real.error));
+        QVERIFY(!real.segments.isEmpty());
+        QString all;
+        for (const subtitles::Segment &s : real.segments)
+            all += s.text + " ";
+        qInfo().noquote() << "Transcription :" << all << "langue" << real.language << "progression" << last;
+    }
+
+    void exportsZoomAndSubtitles()
+    {
+        if (!ffmpeg::isAvailable())
+            QSKIP("FFmpeg absent");
+        QTemporaryDir dir;
+        const QString a = dir.filePath("a.mp4");
+        QVERIFY(runFfmpeg({"-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x204080:size=320x180:rate=25:duration=3",
+                           "-f", "lavfi", "-i", "sine=frequency=300:duration=3", "-c:v", "libx264", "-preset",
+                           "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", a}));
+        EditProject p;
+        p.fps = 25;
+        VideoClip c = videoClip(0, 3, 3);
+        c.path = a;
+        c.zoomKeys = zoom::makePreset("punch_in", 3, 60, QPointF(0.3, 0.3));
+        p.video << c;
+        TextClip s1;
+        s1.id = "s1";
+        s1.text = "Premier sous-titre";
+        s1.start = 0.5;
+        s1.duration = 1;
+        TextClip s2;
+        s2.id = "s2";
+        s2.text = "Second";
+        s2.start = 2;
+        s2.duration = 0.6;
+        p.subtitles << s1 << s2;
+        p.subtitleStyle = subtitles::styles().at(3).look; // animé (pop)
+        p.subtitleStyle.color = Qt::white;
+        ExportSettings st;
+        st.shortSide = 180;
+        const QString out = dir.filePath("out.mp4");
+        QString err;
+        double duration = 0;
+        const QStringList args = render::exportArguments(p, st, dir.path(), out, &duration, &err);
+        QVERIFY2(!args.isEmpty(), qPrintable(err));
+        QVERIFY(args.join(' ').contains("subtitles.ffconcat"));
+        QVERIFY(args.join(' ').contains("perspective"));
+        QVERIFY(runFfmpeg(QStringList{"-loglevel", "error"} + args, nullptr, dir.path()));
+        const MediaInfo info = probe(out);
+        QVERIFY(info.valid);
+        QVERIFY2(std::abs(info.duration - 3.0) < 0.15, qPrintable(QString::number(info.duration)));
+
+        // Pixels clairs dans la zone des sous-titres pendant une réplique, aucun en dehors.
+        auto brightAt = [&](double t) {
+            QByteArray raw;
+            if (!runFfmpeg({"-loglevel", "error", "-ss", QString::number(t), "-i", out, "-frames:v", "1", "-f",
+                            "rawvideo", "-pix_fmt", "rgb24", "pipe:1"},
+                           &raw))
+                return -1;
+            int n = 0;
+            for (int i = 0; i + 2 < raw.size(); i += 3)
+                n += uchar(raw[i]) > 200 && uchar(raw[i + 1]) > 200 && uchar(raw[i + 2]) > 200;
+            return n;
+        };
+        QVERIFY2(brightAt(1.0) > 50, "sous-titre 1 absent");
+        QVERIFY2(brightAt(2.3) > 20, "sous-titre 2 absent");
+        QCOMPARE(brightAt(1.75), 0);
+
+        // Son pour la reconnaissance : mono 16 kHz, flottants, toute la durée.
+        QByteArray pcm;
+        const QStringList speech = render::speechAudioArguments(p, &err);
+        QVERIFY2(!speech.isEmpty(), qPrintable(err));
+        QVERIFY(runFfmpeg(speech, &pcm));
+        const double seconds = pcm.size() / (4.0 * 16000);
+        QVERIFY2(std::abs(seconds - 3.0) < 0.1, qPrintable(QString::number(seconds)));
     }
 };
 

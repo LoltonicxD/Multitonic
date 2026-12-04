@@ -3,8 +3,11 @@
 #include "tools/editor/ColorLut.h"
 #include "tools/editor/Effects.h"
 #include "tools/editor/TextRenderer.h"
+#include "tools/editor/ZoomMotion.h"
 
 #include <QDir>
+#include <QFile>
+#include <QImage>
 #include <QObject>
 
 #include <algorithm>
@@ -151,6 +154,8 @@ RenderGraph build(const EditProject &project, const GraphOptions &opt)
                     v += QStringLiteral(",lut3d=file=%1:interp=tetrahedral").arg(name);
                 }
             }
+            if (const QString z = zoom::filter(c.zoomKeys, F); !z.isEmpty())
+                v += ',' + z;
             if (!c.effects.isEmpty()) {
                 effects::Context ctx;
                 ctx.frame = frame;
@@ -270,6 +275,67 @@ RenderGraph build(const EditProject &project, const GraphOptions &opt)
         }
     }
 
+    // ----- Sous-titres : une seule entrée (liste « concat » d'images PNG minutées) -----
+    if (opt.video && opt.texts && !project.subtitles.isEmpty()) {
+        QString list = QStringLiteral("ffconcat version 1.0\n");
+        int files = 0;
+        QString lastFile;
+        auto entry = [&](const QString &file, double seconds) {
+            list += QStringLiteral("file '%1'\nduration %2\n").arg(file, number(seconds));
+            lastFile = file;
+        };
+        const QString blank = QStringLiteral("subs_blank.png");
+        QImage empty(frame, QImage::Format_ARGB32_Premultiplied);
+        empty.fill(Qt::transparent);
+        bool ok = empty.save(work.filePath(blank), "PNG");
+        double cursor = 0;
+        const double frameDur = 1 / F;
+        for (int i = 0; ok && i < project.subtitles.size(); ++i) {
+            const TextClip cue = project.styledSubtitle(i);
+            if (cue.text.trimmed().isEmpty())
+                continue;
+            const double start = std::max(cue.start, cursor), end = std::min(cue.end(), accDuration);
+            if (end - start < frameDur)
+                continue;
+            if (start - cursor >= 1e-4)
+                entry(blank, start - cursor);
+            const int total = std::max(1, int(std::lround((end - start) * F)));
+            const int anim = cue.animationIn == TextAnimation::None
+                                 ? 0
+                                 : std::min(total - 1, int(std::ceil(text::animationDuration(cue) * F)));
+            for (int k = 0; ok && k < anim; ++k) {
+                const QString file = QStringLiteral("sub_%1_%2.png").arg(i).arg(k);
+                ok &= text::render(cue, frame, k / F).save(work.filePath(file), "PNG");
+                entry(file, frameDur);
+                ++files;
+            }
+            const QString file = QStringLiteral("sub_%1.png").arg(i);
+            ok &= text::render(cue, frame, cue.duration / 2).save(work.filePath(file), "PNG");
+            entry(file, std::max(frameDur, end - start - anim * frameDur));
+            ++files;
+            cursor = end;
+        }
+        if (!ok) {
+            g.error = QObject::tr("Impossible d'écrire les images des sous-titres.");
+            return g;
+        }
+        if (files > 0) {
+            entry(blank, std::max(frameDur, accDuration - cursor));
+            // Le démultiplexeur « concat » ignore la durée de la dernière entrée : on la répète.
+            list += QStringLiteral("file '%1'\n").arg(lastFile);
+            QFile f(work.filePath(QStringLiteral("subtitles.ffconcat")));
+            if (!f.open(QIODevice::WriteOnly) || f.write(list.toUtf8()) < 0) {
+                g.error = QObject::tr("Impossible d'écrire la liste des sous-titres.");
+                return g;
+            }
+            f.close();
+            const int input = addInput({"-f", "concat", "-safe", "0", "-i", QStringLiteral("subtitles.ffconcat")});
+            chains << QStringLiteral("[%1:v]fps=%2,format=rgba,setpts=PTS-STARTPTS[subs]").arg(input).arg(fps);
+            chains << QStringLiteral("%1[subs]overlay=eof_action=pass:format=auto[vsubs]").arg(vAcc);
+            vAcc = QStringLiteral("[vsubs]");
+        }
+    }
+
     // ----- Piste audio (musique, voix off) mixée avec le son des clips -----
     QStringList mix{aAcc};
     int m = 0;
@@ -360,6 +426,28 @@ QStringList audioPreviewArguments(const EditProject &project, double start, QStr
         args << "-t" << number(maxSeconds);
     args << "-f" << "s16le" << "-acodec" << "pcm_s16le" << "-ac" << "2" << "-ar" << QString::number(kAudioRate)
          << "pipe:1";
+    return args;
+}
+
+QStringList speechAudioArguments(const EditProject &project, QString *error, double *duration)
+{
+    GraphOptions opt;
+    opt.video = false;
+    opt.color = false;
+    opt.texts = false;
+    const RenderGraph g = build(project, opt);
+    if (!g.isValid()) {
+        if (error)
+            *error = g.error;
+        return {};
+    }
+    if (duration)
+        *duration = g.duration;
+    QStringList args{"-hide_banner", "-nostdin", "-loglevel", "error"};
+    args << g.inputs;
+    args << "-filter_complex" << g.filter << "-map" << g.audioLabel;
+    args << "-t" << number(g.duration);
+    args << "-f" << "f32le" << "-acodec" << "pcm_f32le" << "-ac" << "1" << "-ar" << "16000" << "pipe:1";
     return args;
 }
 

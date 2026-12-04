@@ -3,6 +3,7 @@
 
 #include "tools/schema/Document.h"
 #include "tools/schema/Export.h"
+#include "tools/schema/Illustrations.h"
 #include "tools/schema/Library.h"
 #include "tools/schema/Painter.h"
 #include "tools/schema/Panels.h"
@@ -124,6 +125,7 @@ private slots:
         Document d;
         const QString xvs = d.addElement(QStringLiteral("sony_xvs6000"), {0, 0}).uid;
         const QString hub = d.addElement(QStringLiteral("bmd_videohub_40"), {400, 0}).uid;
+        d.element(xvs)->detailed = true; // boîtier avec ports : sa hauteur suit le nombre de ports
         QVERIFY(!d.connect(hub, QStringLiteral("out20"), xvs, QStringLiteral("in20")).isEmpty());
         QVERIFY(!d.connect(hub, QStringLiteral("out2"), xvs, QStringLiteral("in2")).isEmpty());
         d.element(xvs)->portCounts.insert(QStringLiteral("in"), 10);
@@ -309,6 +311,7 @@ private slots:
         Element e;
         e.templateId = QStringLiteral("sony_xvs6000");
         e.label = QStringLiteral("XVS");
+        e.detailed = true;
         const QSizeF s = geom::deviceSize(e);
         QImage img(s.toSize() + QSize(2, 2), QImage::Format_ARGB32);
         img.fill(Qt::transparent);
@@ -318,6 +321,221 @@ private slots:
         const QColor head = img.pixelColor(int(s.width()) - 20, 6);
         QVERIFY(head.alpha() > 200);
         QVERIFY(head.blue() > head.green()); // violet des mélangeurs
+    }
+
+    void simpleColoredLines()
+    {
+        Document d;
+        QVERIFY(!d.detailedView);
+        const QString cam = d.addElement(QStringLiteral("pana_ue150"), {0, 0}).uid;
+        const QString sw = d.addElement(QStringLiteral("bmd_mini_extreme"), {400, 200}).uid;
+        QVERIFY(!d.element(cam)->detailed);
+        QCOMPARE(geom::deviceSize(*d.element(cam)), QSizeF(geom::kPictureW, geom::kPictureH));
+
+        // Trait entre deux appareils, sans ports.
+        const QString red = d.addLine(cam, {}, sw, {}, QColor(Qt::red), 4);
+        QVERIFY(!red.isEmpty());
+        QVERIFY(d.cable(red)->isSimple());
+        // Trait vers un point libre, et trait entièrement libre.
+        const QString free1 = d.addLine(sw, {}, QString(), QPointF(900, 50), QColor(Qt::blue));
+        const QString free2 = d.addLine(QString(), QPointF(0, 500), QString(), QPointF(300, 500), QColor(Qt::red));
+        QVERIFY(!free1.isEmpty());
+        QVERIFY(!free2.isEmpty());
+        // Refusés : un appareil vers lui-même, un point de longueur nulle.
+        QVERIFY(d.addLine(cam, {}, cam, {}, QColor(Qt::red)).isEmpty());
+        QVERIFY(d.addLine(QString(), QPointF(5, 5), QString(), QPointF(6, 6), QColor(Qt::red)).isEmpty());
+
+        // Extrémités : bords des appareils, du côté de l'autre appareil ; elles suivent les déplacements.
+        QPointF a, b;
+        int da = 0, db = 0;
+        QVERIFY(geom::cableEnds(d, *d.cable(red), &a, &da, &b, &db));
+        QCOMPARE(a.x(), geom::kPictureW);
+        QCOMPARE(da, 1);
+        QCOMPARE(b.x(), 400.0);
+        QCOMPARE(db, -1);
+        d.element(sw)->pos = QPointF(-600, 0);
+        QVERIFY(geom::cableEnds(d, *d.cable(red), &a, &da, &b, &db));
+        QCOMPARE(a.x(), 0.0);
+        QCOMPARE(da, -1);
+        QVERIFY(geom::cableEnds(d, *d.cable(free1), &a, &da, &b, &db));
+        QCOMPARE(b, QPointF(900, 50));
+
+        // Les ports restent utilisables sur un appareil en photo.
+        const QString hd = d.addElement(QStringLiteral("bmd_hyperdeck_mini"), {0, 400}).uid;
+        const QString sdi = d.connect(hd, QStringLiteral("sdi"), cam, QStringLiteral("sdi12"));
+        QVERIFY(!sdi.isEmpty());
+        QVERIFY(geom::cableEnds(d, *d.cable(sdi), &a, &da, &b, &db));
+
+        // Légende : une ligne par couleur, plus les signaux des câbles à ports.
+        d.cable(red)->label = QStringLiteral("Vidéo");
+        const auto legend = d.legend();
+        int colorRows = 0;
+        for (const auto &r : legend)
+            if (r.color.isValid()) {
+                ++colorRows;
+                if (r.color == QColor(Qt::red)) {
+                    QCOMPARE(r.count, 2);
+                    QCOMPARE(r.label, QStringLiteral("Vidéo"));
+                }
+            }
+        QCOMPARE(colorRows, 2);
+        QVERIFY(std::any_of(legend.begin(), legend.end(),
+                            [](const LegendRow &r) { return !r.color.isValid() && r.signal == Signal::SDI; }));
+
+        // Fichier : tout est conservé.
+        d.cable(free1)->dash = 2;
+        const QJsonObject j = d.toJson();
+        Document back = Document::fromJson(j);
+        QCOMPARE(back.toJson(), j);
+        QCOMPARE(back.cable(free1)->freeB, QPointF(900, 50));
+        QCOMPARE(back.cable(free1)->dash, 2);
+        QCOMPARE(back.cable(red)->width, 4.0);
+        QCOMPARE(back.cable(red)->color, QColor(Qt::red));
+        QVERIFY(!back.element(cam)->detailed);
+
+        // Pas de nettoyage des traits valides ; supprimer un appareil retire ses traits.
+        QCOMPARE(d.pruneCables(), 0);
+        d.removeElement(sw);
+        QVERIFY(!d.cable(red));
+        QVERIFY(!d.cable(free1));
+        QVERIFY(d.cable(free2));
+
+        // Vue détaillée : tous les appareils repassent en boîtiers à ports.
+        d.setDetailedView(true);
+        QVERIFY(d.element(cam)->detailed);
+        QVERIFY(geom::deviceSize(*d.element(cam)).height() != geom::kPictureH);
+    }
+
+    void oldFilesStayDetailed()
+    {
+        Document d = Document::example(Mode::Video);
+        QJsonObject j = d.toJson();
+        j.remove(QStringLiteral("detailedView"));
+        const Document old = Document::fromJson(j);
+        QVERIFY(old.detailedView);
+        for (const auto &e : old.elements)
+            QVERIFY(e.detailed);
+        QCOMPARE(old.cables.size(), d.cables.size());
+    }
+
+    void illustrationsForEveryDevice()
+    {
+        // Chaque appareil a une illustration qui dessine réellement quelque chose.
+        for (const auto &t : Library::all()) {
+            if (t.kind != Kind::Device)
+                continue;
+            QImage img(120, 90, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            QPainter p(&img);
+            drawIllustration(p, t, QRectF(0, 0, 120, 90));
+            p.end();
+            int opaque = 0;
+            for (int y = 0; y < img.height(); y += 3)
+                for (int x = 0; x < img.width(); x += 3)
+                    if (img.pixelColor(x, y).alpha() > 128)
+                        ++opaque;
+            QVERIFY2(opaque > 40, qPrintable(t.id));
+        }
+        // Familles reconnues.
+        QCOMPARE(illustrationFor(*Library::find(QStringLiteral("pana_ue150"))).look, Look::PtzCamera);
+        QCOMPARE(illustrationFor(*Library::find(QStringLiteral("bmd_hyperdeck_mini"))).look, Look::Rack);
+        QCOMPARE(illustrationFor(*Library::find(QStringLiteral("sony_rcp1500"))).look, Look::Rcp);
+
+        // Carte « photo » d'un appareil : l'illustration occupe la zone d'image.
+        Element e;
+        e.templateId = QStringLiteral("pana_ue150");
+        e.label = QStringLiteral("PTZ 1");
+        QImage card(geom::deviceSize(e).toSize(), QImage::Format_ARGB32_Premultiplied);
+        card.fill(Qt::transparent);
+        QPainter p(&card);
+        drawDevice(p, e, Style::darkStyle(), {});
+        p.end();
+        QVERIFY(card.pixelColor(int(geom::kPictureW / 2), int(geom::kPictureImageH / 2)).alpha() > 200);
+    }
+
+    void customPhotos()
+    {
+        QImage src(1600, 1200, QImage::Format_RGB32);
+        src.fill(QColor(200, 40, 40));
+        const QByteArray data = encodePhoto(src);
+        QVERIFY(!data.isEmpty());
+        QVERIFY(data.size() < 400 * 1024);
+        const QImage back = photoImage(data);
+        QVERIFY(!back.isNull());
+        QVERIFY(std::max(back.width(), back.height()) <= 640);
+        QVERIFY(photoImage(QByteArray("pas une image")).isNull());
+
+        // Photo d'un modèle mémorisée et reprise pour le prochain appareil du même modèle.
+        setLibraryPhoto(QStringLiteral("pana_ue150"), data);
+        QCOMPARE(libraryPhoto(QStringLiteral("pana_ue150")), data);
+        Scene scene;
+        scene.setDocument(Document::blank(Mode::Video));
+        const QString uid = scene.addFromTemplate(QStringLiteral("pana_ue150"), {0, 0});
+        QCOMPARE(scene.doc().element(uid)->photo, data);
+        // La photo est enregistrée dans le fichier.
+        const Document d2 = Document::fromJson(scene.doc().toJson());
+        QCOMPARE(d2.element(uid)->photo, data);
+        setLibraryPhoto(QStringLiteral("pana_ue150"), {});
+        QVERIFY(libraryPhoto(QStringLiteral("pana_ue150")).isEmpty());
+    }
+
+    void sceneDrawsLines()
+    {
+        Scene scene;
+        scene.setDocument(Document::blank(Mode::Video));
+        const QString a = scene.addFromTemplate(QStringLiteral("pana_ue150"), {100, 100});
+        const QString b = scene.addFromTemplate(QStringLiteral("bmd_mini_extreme"), {600, 100});
+        const Element *ea = scene.doc().element(a);
+        const Element *eb = scene.doc().element(b);
+        QCOMPARE(scene.elementAt(geom::elementCenter(*ea)), a);
+        QVERIFY(scene.elementAt(QPointF(-5000, -5000)).isEmpty());
+
+        scene.setLineTool(true);
+        scene.setLineColor(QColor(0x22, 0xC5, 0x5E));
+        scene.setLineWidth(5);
+        const int before = scene.doc().cables.size();
+        scene.beginLine(a, geom::elementCenter(*ea));
+        QVERIFY(scene.drawingLine());
+        scene.updateLine(geom::elementCenter(*eb));
+        QCOMPARE(scene.lineTarget(), b);
+        scene.endLine(geom::elementCenter(*eb));
+        QVERIFY(!scene.drawingLine());
+        QCOMPARE(scene.doc().cables.size(), before + 1);
+        const Cable &c = scene.doc().cables.last();
+        QCOMPARE(c.fromEl, a);
+        QCOMPARE(c.toEl, b);
+        QCOMPARE(c.color, QColor(0x22, 0xC5, 0x5E));
+        QCOMPARE(c.width, 5.0);
+        QCOMPARE(scene.selectedCables(), QStringList{c.uid});
+
+        // Vers le vide : point libre.
+        scene.beginLine(b, geom::elementCenter(*eb));
+        scene.endLine(QPointF(1200, 400));
+        QCOMPARE(scene.doc().cables.size(), before + 2);
+        QVERIFY(scene.doc().cables.last().toEl.isEmpty());
+        // Simple clic : rien.
+        scene.beginLine(a, geom::elementCenter(*ea));
+        scene.endLine(geom::elementCenter(*ea));
+        QCOMPARE(scene.doc().cables.size(), before + 2);
+
+        scene.undo();
+        QCOMPARE(scene.doc().cables.size(), before + 1);
+        scene.setLineTool(false);
+
+        // Copier-coller des deux appareils : le trait suit.
+        scene.selectUids({a, b});
+        scene.duplicateSelection();
+        QCOMPARE(scene.doc().cables.size(), before + 2);
+
+        // Passage en vue détaillée puis retour : les traits restent.
+        scene.setDetailedView(true);
+        QVERIFY(scene.doc().element(a)->detailed);
+        QCOMPARE(scene.doc().cables.size(), before + 2);
+        scene.setDetailedView(false);
+
+        // Export avec photos et traits.
+        const QImage img = renderImage(&scene);
+        QVERIFY(img.width() > 500);
     }
 
     void exports()

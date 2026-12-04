@@ -21,12 +21,16 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QSettings>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWidgetAction>
+#include <QGridLayout>
+#include <QColorDialog>
 
 namespace mt::schema {
 
@@ -144,6 +148,110 @@ SchemaPage::SchemaPage(QWidget *parent) : ToolPage(parent)
     addMenu->addAction(tr("Légende"), this, [this] { m_scene->addNote(NoteKind::Legend, m_view->centerScene()); });
     addMenu->addAction(tr("Cartouche"), this, [this] { m_scene->addNote(NoteKind::TitleBlock, m_view->centerScene()); });
     bar->addWidget(menuButton(tr("Annoter"), QStringLiteral("plus"), addMenu));
+
+    // Câbles de couleur libres : outil de tracé, couleur et épaisseur.
+    m_lineButton = ui::button(tr("Tracer un câble"), QStringLiteral("pen"));
+    m_lineButton->setCheckable(true);
+    m_lineButton->setToolTip(tr("Glissez d'un appareil à un autre pour tracer un câble de couleur (L). "
+                                "Échap pour terminer."));
+    connect(m_lineButton, &QPushButton::toggled, m_scene, &Scene::setLineTool);
+    connect(m_scene, &Scene::lineToolChanged, m_lineButton, [this](bool on) {
+        const QSignalBlocker block(m_lineButton);
+        m_lineButton->setChecked(on);
+        if (on)
+            m_view->setFocus();
+    });
+    bar->addWidget(m_lineButton);
+
+    auto *lineMenu = new QMenu(this);
+    {
+        auto *box = new QWidget;
+        auto *v = new QVBoxLayout(box);
+        v->setContentsMargins(10, 8, 10, 8);
+        v->setSpacing(8);
+        auto *g = new QGridLayout;
+        g->setSpacing(5);
+        const auto colors = Scene::linePalette();
+        for (int i = 0; i < colors.size(); ++i) {
+            const QColor c = colors[i];
+            auto *b = new QPushButton;
+            b->setFixedSize(24, 24);
+            b->setToolTip(c.name());
+            b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border-radius: 12px; "
+                                            "border: 1px solid rgba(128,128,128,0.7); padding: 0; min-height: 0; }")
+                                 .arg(c.name()));
+            connect(b, &QPushButton::clicked, this, [this, c, lineMenu] {
+                m_scene->setLineColor(c);
+                // Applique aussi la couleur aux traits sélectionnés.
+                bool changed = false;
+                for (const auto &u : m_scene->selectedCables())
+                    if (Cable *cab = m_scene->doc().cable(u); cab && cab->isSimple()) {
+                        cab->color = c;
+                        m_scene->refreshCable(u);
+                        changed = true;
+                    }
+                if (changed) {
+                    m_scene->commit();
+                    m_inspector->scheduleRefresh();
+                }
+                updateLineColorButton();
+                lineMenu->close();
+                if (!m_scene->lineTool() && !changed)
+                    m_scene->setLineTool(true);
+            });
+            g->addWidget(b, i / 6, i % 6);
+        }
+        v->addLayout(g);
+        auto *other = new QPushButton(tr("Autre couleur…"));
+        connect(other, &QPushButton::clicked, this, [this, lineMenu] {
+            lineMenu->close();
+            const QColor c = QColorDialog::getColor(m_scene->lineColor(), this, tr("Couleur des câbles"));
+            if (c.isValid()) {
+                m_scene->setLineColor(c);
+                updateLineColorButton();
+            }
+        });
+        v->addWidget(other);
+        auto *widths = new QHBoxLayout;
+        widths->setSpacing(4);
+        const QList<QPair<QString, double>> sizes = {{tr("Fin"), 2}, {tr("Moyen"), 3}, {tr("Épais"), 5}};
+        for (const auto &sz : sizes) {
+            auto *b = new QPushButton(sz.first);
+            const double w = sz.second;
+            connect(b, &QPushButton::clicked, this, [this, w, lineMenu] {
+                m_scene->setLineWidth(w);
+                updateLineColorButton();
+                lineMenu->close();
+            });
+            widths->addWidget(b);
+        }
+        v->addLayout(widths);
+        auto *wa = new QWidgetAction(lineMenu);
+        wa->setDefaultWidget(box);
+        lineMenu->addAction(wa);
+    }
+    m_lineColorButton = new QPushButton;
+    m_lineColorButton->setMenu(lineMenu);
+    m_lineColorButton->setToolTip(tr("Couleur et épaisseur des câbles tracés"));
+    bar->addWidget(m_lineColorButton);
+    {
+        QSettings st;
+        const QColor saved(st.value(QStringLiteral("schema/lineColor")).toString());
+        if (saved.isValid())
+            m_scene->setLineColor(saved);
+        m_scene->setLineWidth(std::clamp(st.value(QStringLiteral("schema/lineWidth"), 3.0).toDouble(), 1.0, 12.0));
+    }
+    updateLineColorButton();
+
+    m_detailedButton = ui::button(tr("Ports"), QStringLiteral("schema/plug"));
+    m_detailedButton->setCheckable(true);
+    m_detailedButton->setToolTip(tr("Vue détaillée : affiche les appareils en boîtiers avec leurs entrées et sorties, "
+                                    "au lieu des photos"));
+    connect(m_detailedButton, &QPushButton::toggled, this, [this](bool on) {
+        if (on != m_scene->doc().detailedView)
+            m_scene->setDetailedView(on);
+    });
+    bar->addWidget(m_detailedButton);
 
     auto *alignMenu = new QMenu(this);
     alignMenu->addAction(tr("Aligner à gauche"), this, [this] { m_scene->align(Align::Left); });
@@ -275,6 +383,7 @@ SchemaPage::SchemaPage(QWidget *parent) : ToolPage(parent)
         m_scene->paste(m_view->rect().contains(m_view->mapFromGlobal(QCursor::pos())) ? &at : nullptr);
     });
     addShortcut(m_view, QKeySequence(Qt::CTRL | Qt::Key_D), [this] { m_scene->duplicateSelection(); });
+    addShortcut(m_view, QKeySequence(Qt::Key_L), [this] { m_scene->setLineTool(!m_scene->lineTool()); });
     addShortcut(m_view, QKeySequence::SelectAll, [this] {
         for (auto *it : m_scene->items())
             if (it->flags() & QGraphicsItem::ItemIsSelectable)
@@ -297,6 +406,18 @@ SchemaPage::SchemaPage(QWidget *parent) : ToolPage(parent)
             m_path = QSettings().value(QStringLiteral("schema/currentPath")).toString();
             m_scene->setModified(QSettings().value(QStringLiteral("schema/modified")).toBool());
             restored = true;
+            // Première ouverture depuis l'arrivée de la vue photos : on y passe une fois.
+            QSettings st;
+            if (!st.value(QStringLiteral("schema/photoViewIntroduced")).toBool()) {
+                st.setValue(QStringLiteral("schema/photoViewIntroduced"), true);
+                if (m_scene->doc().mode == Mode::Video && m_scene->doc().detailedView) {
+                    Document d2 = m_scene->doc();
+                    d2.setDetailedView(false);
+                    const bool modified = m_scene->isModified();
+                    m_scene->setDocument(d2);
+                    m_scene->setModified(modified);
+                }
+            }
         }
     }
     if (!restored)
@@ -330,8 +451,30 @@ void SchemaPage::autosave()
     s.setValue(QStringLiteral("schema/modified"), m_scene->isModified());
 }
 
+void SchemaPage::updateLineColorButton()
+{
+    const qreal dpr = devicePixelRatioF();
+    QPixmap pm(QSize(34, 18) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(m_scene->lineColor(), std::min(8.0, m_scene->lineWidth() + 1), Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(5, 9), QPointF(29, 9));
+    p.end();
+    m_lineColorButton->setIcon(QIcon(pm));
+    m_lineColorButton->setIconSize(QSize(34, 18));
+    QSettings st;
+    st.setValue(QStringLiteral("schema/lineColor"), m_scene->lineColor().name());
+    st.setValue(QStringLiteral("schema/lineWidth"), m_scene->lineWidth());
+}
+
 void SchemaPage::documentChanged()
 {
+    {
+        const QSignalBlocker block(m_detailedButton);
+        m_detailedButton->setChecked(m_scene->doc().detailedView);
+    }
     if (m_scene->doc().mode != m_mode)
         updateMode();
     updateStatus();
@@ -345,6 +488,8 @@ void SchemaPage::updateMode()
     const bool lighting = m_mode == Mode::Lighting;
     m_numberButton->setVisible(lighting);
     m_addressButton->setVisible(lighting);
+    m_detailedButton->setVisible(!lighting);
+    m_detailedButton->setChecked(m_scene->doc().detailedView);
     m_undo->setEnabled(m_scene->canUndo());
     m_redo->setEnabled(m_scene->canRedo());
 }
