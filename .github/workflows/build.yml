@@ -50,7 +50,19 @@ jobs:
           cmake --build build
 
       - name: Tests
-        run: ctest --test-dir build --output-on-failure
+        shell: pwsh
+        run: |
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            # ctest n'affiche pas la sortie des tests Qt sous Windows : on relance les suites en échec
+            # avec un journal texte pour voir le détail.
+            $env:QT_QPA_PLATFORM = 'offscreen'
+            foreach ($t in (Get-ChildItem build -Filter 'tst_*.exe')) {
+              & $t.FullName -o "$($t.FullName).txt,txt" | Out-Null
+              if ($LASTEXITCODE -ne 0) { Get-Content -Encoding UTF8 "$($t.FullName).txt" }
+            }
+            exit 1
+          }
 
       - name: Assemblage (Qt + FFmpeg + ONNX Runtime)
         shell: pwsh
