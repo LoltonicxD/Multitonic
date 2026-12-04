@@ -5,6 +5,7 @@
 #include "tools/editor/EditorTool.h"
 #include "tools/library/LibraryTool.h"
 #include "tools/photo/PhotoTool.h"
+#include "tools/schema/SchemaTool.h"
 #include "tools/studio/StudioTool.h"
 
 namespace mt {
@@ -26,6 +27,7 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<AudioTool>());
     r.add(std::make_unique<PhotoTool>());
     r.add(std::make_unique<StudioTool>());
+    r.add(std::make_unique<SchemaTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 
