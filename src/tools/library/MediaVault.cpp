@@ -156,8 +156,9 @@ bool isInside(const QString &path, const QString &dir)
 {
     if (dir.isEmpty())
         return false;
-    const QString root = QDir(dir).absolutePath() + '/';
-    return QFileInfo(path).absoluteFilePath().startsWith(root, Qt::CaseInsensitive);
+    // Même normalisation des deux côtés (sous Windows, QDir et QFileInfo n'ajoutent pas tous deux la lettre de lecteur).
+    const QString root = QDir::cleanPath(QFileInfo(dir).absoluteFilePath()) + '/';
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath()).startsWith(root, Qt::CaseInsensitive);
 }
 
 } // namespace mt::vault
