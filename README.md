@@ -286,6 +286,40 @@ Un éditeur de schémas pour préparer une captation ou un spectacle : **synopti
 ![Synoptique de régie vidéo](docs/screenshots/regie-video.png)
 ![Plan de feu](docs/screenshots/plan-de-feu.png)
 
+### 🌐 Téléchargeur web
+- **Vidéos et audio** depuis YouTube et les centaines de sites pris en charge par **yt-dlp** (téléchargé au
+  premier usage, mis à jour d'un clic) : aperçu (titre, durée, miniature), **MP4** de 240p à 4K (H.264 de
+  préférence pour la compatibilité) ou **audio seul** en MP3, M4A, Opus, FLAC ou WAV avec débit au choix.
+- Plusieurs liens à la fois, playlists, sous-titres, miniature et métadonnées intégrées, cookies du navigateur
+  pour les contenus qui demandent une connexion, file d'attente avec progression, ajout au dépôt de vidéos.
+- **Images d'une page web** : lien direct vers une image, ou toutes les images d'une page (balises `img`,
+  `srcset`, chargement différé, `og:image`, fonds CSS…) en grille de vignettes à cocher, filtres de taille et
+  de type, enregistrement dans le dossier choisi (conversion PNG/JPG possible).
+- Rappel : ne téléchargez que des contenus dont vous avez les droits.
+
+### 🎧 Convertisseur audio
+- Conversion **par lots** de fichiers audio (et de la piste son des vidéos) en **MP3**, M4A (AAC), Opus, OGG,
+  FLAC, ALAC, WAV ou AIFF.
+- Débit constant ou variable, fréquence d'échantillonnage, mono/stéréo, résolution (16 ou 24 bits),
+  **normalisation du volume** (EBU R128), conservation des métadonnées et de la pochette.
+- Glisser-déposer de fichiers ou de dossiers entiers, conversions en parallèle.
+
+### ✂️ Détourage (Remove BG)
+- Suppression de l'arrière-plan **hors ligne**, sur l'ordinateur, par réseau neuronal (**IS-Net**, BiRefNet,
+  U²-Net, U²-Net humains, Silueta) via **ONNX Runtime** ; le modèle est téléchargé au premier usage.
+- Aperçu sur damier avec comparaison avant/après, zoom, **affinage des bords** (dureté, décalage, adoucissement,
+  sujet principal seulement), **pinceaux** pour garder ou effacer à la main.
+- Fond **transparent**, couleur unie, image de remplacement ou flou ; décontamination des couleurs des bords.
+- Export **PNG transparent**, WebP ou JPG, recadrage sur le sujet, copie dans le presse-papiers, traitement par lots.
+
+### 📄 Word vers PDF
+- Conversion **par lots** de documents Word (`.docx`, `.doc`, `.rtf`), OpenDocument (`.odt`), texte, Markdown, HTML, et aussi tableurs et présentations via LibreOffice
+  en **PDF**.
+- Moteur au choix : **LibreOffice** (fidélité maximale, gratuit), **Microsoft Word** s'il est installé
+  (Windows), ou le **moteur intégré** qui fonctionne sans rien installer pour les `.docx`/`.odt` courants
+  (titres, styles, listes, tableaux, images, liens, sauts de page, format et marges de page).
+- Le mode *Automatique* choisit le meilleur moteur disponible pour chaque fichier.
+
 ### ⚙️ Paramètres
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
@@ -347,7 +381,11 @@ src/
     ├── audio/               studio audio : DSP, effets, pistes, lecture / enregistrement, vue multipiste
     ├── photo/               éditeur photo : document à calques, compositeur, réglages, filtres, outils, panneaux
     ├── studio/              studio de diffusion : scènes, sources, rendu, mixeur, sorties FFmpeg
-    └── schema/              plan de feu et régie : bibliothèque de matériel, document, scène, exports
+    ├── schema/              plan de feu et régie : bibliothèque de matériel, document, scène, exports
+    ├── downloader/          téléchargeur web : yt-dlp (vidéo/audio), images d'une page
+    ├── audioconv/           convertisseur audio par lots
+    ├── removebg/            détourage : ONNX Runtime chargé à la demande, matting, export
+    └── document/            Word vers PDF : LibreOffice, Word, moteur intégré (DOCX/ODT → PDF)
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)
@@ -375,6 +413,9 @@ Il apparaît alors automatiquement dans la barre latérale et sur l'accueil. Les
 Le code de Multitonic appartient à son auteur. Les versions Windows embarquent une compilation **GPL**
 de FFmpeg (BtbN/FFmpeg-Builds), distribuée comme programme séparé avec sa licence (`FFMPEG-LICENSE.txt`).
 Qt est utilisé sous licence LGPL v3 (liaison dynamique).
+ONNX Runtime (Microsoft, licence MIT) est livré à côté de l'exécutable sous Windows (`ONNXRUNTIME-LICENSE.txt`) ;
+son en-tête C est dans `third_party/onnxruntime`. yt-dlp (Unlicense) et les modèles de détourage (projet rembg,
+licences d'origine des modèles) sont téléchargés à la demande et ne sont pas inclus.
 Les polices intégrées au montage vidéo viennent de Google Fonts et restent sous leur licence d'origine
 (SIL Open Font License 1.1, ou Apache 2.0 pour Permanent Marker, Luckiest Guy et Satisfy) : voir
 `resources/fonts/LICENSES.txt`.

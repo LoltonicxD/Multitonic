@@ -1,10 +1,14 @@
 #include "core/ToolRegistry.h"
 
 #include "tools/audio/AudioTool.h"
+#include "tools/audioconv/AudioConvTool.h"
 #include "tools/converter/ConverterTool.h"
+#include "tools/document/DocumentTool.h"
+#include "tools/downloader/DownloaderTool.h"
 #include "tools/editor/EditorTool.h"
 #include "tools/library/LibraryTool.h"
 #include "tools/photo/PhotoTool.h"
+#include "tools/removebg/RemoveBgTool.h"
 #include "tools/schema/SchemaTool.h"
 #include "tools/studio/StudioTool.h"
 
@@ -28,6 +32,10 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<PhotoTool>());
     r.add(std::make_unique<StudioTool>());
     r.add(std::make_unique<SchemaTool>());
+    r.add(std::make_unique<DownloaderTool>());
+    r.add(std::make_unique<AudioConvTool>());
+    r.add(std::make_unique<RemoveBgTool>());
+    r.add(std::make_unique<DocumentTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.9.1
+    VERSION 0.10.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -21,6 +21,7 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg Concurrent Network
 # ---------------------------------------------------------------------------
 add_library(multitonic_core STATIC
     src/core/AppEvents.cpp
+    src/core/Download.cpp
     src/core/Tool.h
     src/core/FFmpeg.cpp
     src/core/Icons.cpp
@@ -29,6 +30,7 @@ add_library(multitonic_core STATIC
     src/core/Theme.cpp
     src/core/ToolRegistry.cpp
     src/core/Updater.cpp
+    src/core/Zip.cpp
     src/app/HomePage.cpp
     src/app/MainWindow.cpp
     src/app/SettingsPage.cpp
@@ -139,3 +141,4 @@ include(src/tools/audio/audio.cmake)
 include(src/tools/photo/photo.cmake)
 include(src/tools/studio/studio.cmake)
 include(src/tools/schema/schema.cmake)
+include(src/tools/utilities.cmake)
