@@ -55,7 +55,7 @@ void drawStructure(QPainter &p, const Element &e, const Style &s, bool selected)
 void drawSymbol(QPainter &p, Symbol symbol, const QRectF &r, const QColor &body, const QColor &line,
                 const QColor &lens);
 void drawCable(QPainter &p, const QPainterPath &path, const QColor &color, Qt::PenStyle style, bool selected,
-               bool hovered, const QString &label, const Style &s, bool arrow);
+               bool hovered, const QString &label, const Style &s, bool arrow, double width = 2.2);
 
 QSizeF noteSize(const Note &n, const Document &doc);
 void drawNote(QPainter &p, const Note &n, const Document &doc, const Style &s, bool selected);

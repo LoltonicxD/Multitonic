@@ -150,6 +150,7 @@ QString PreviewEngine::videoSignature() const
     for (const VideoClip &c : m_project.video) {
         QJsonObject o = c.toJson();
         o.remove("color");
+        o.remove("zoomKeys");
         o.remove("volume");
         o.remove("muted");
         clips.append(o);
@@ -166,6 +167,7 @@ QString PreviewEngine::audioSignature() const
         o.remove("color");
         o.remove("fit");
         o.remove("zoom");
+        o.remove("zoomKeys");
         clips.append(o);
     }
     for (const AudioClip &a : m_project.audio)
@@ -343,9 +345,11 @@ void PreviewEngine::tick()
     bool textsActive = false;
     for (const TextClip &t : m_project.texts)
         textsActive |= now >= t.start - 0.05 && now < t.end() + 0.05;
+    for (const TextClip &t : m_project.subtitles)
+        textsActive |= now >= t.start - 0.05 && now < t.end() + 0.05;
     // Effets animés (grain, glitch, zoom…) : même chose, l'image change à chaque instant.
     for (int i : visible)
-        textsActive |= effects::isAnimated(m_project.video.at(i).effects);
+        textsActive |= effects::isAnimated(m_project.video.at(i).effects) || zoom::isActive(m_project.video.at(i).zoomKeys);
     if (textsActive && now - m_lastTextCompose >= 1.0 / m_project.fps)
         changed = true;
 
@@ -485,6 +489,11 @@ void PreviewEngine::compose(double t, const QHash<QString, QImage> &frames)
             if (img.size() != size)
                 img = img.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         }
+        const double local = std::clamp(t - m_project.clipStart(i), 0.0, c.length());
+        if (zoom::isActive(c.zoomKeys)) {
+            img = img.convertToFormat(QImage::Format_RGBX8888);
+            zoom::apply(img, c.zoomKeys, local);
+        }
         if (!m_compare) {
             img = img.convertToFormat(QImage::Format_RGBX8888);
             applyGrade(img, c.color);
@@ -493,7 +502,7 @@ void PreviewEngine::compose(double t, const QHash<QString, QImage> &frames)
                 ctx.frame = size;
                 ctx.clipLength = c.length();
                 ctx.fps = m_project.fps;
-                effects::apply(img, c.effects, std::clamp(t - m_project.clipStart(i), 0.0, c.length()), ctx);
+                effects::apply(img, c.effects, local, ctx);
             }
         }
         graded.append(img);
@@ -511,6 +520,11 @@ void PreviewEngine::compose(double t, const QHash<QString, QImage> &frames)
         for (const TextClip &txt : m_project.texts)
             if (txt.id != m_hiddenText && t >= txt.start && t < txt.end())
                 text::paint(p, txt, size, t - txt.start);
+        for (int i = 0; i < m_project.subtitles.size(); ++i) {
+            const TextClip &cue = m_project.subtitles.at(i);
+            if (cue.id != m_hiddenText && t >= cue.start && t < cue.end())
+                text::paint(p, m_project.styledSubtitle(i), size, t - cue.start);
+        }
     }
     p.end();
     m_frame = canvas;

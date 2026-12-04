@@ -26,6 +26,7 @@ constexpr int kGutter = 46;
 constexpr int kRulerH = 26;
 constexpr int kGap = 6;
 constexpr int kTextH = 30;
+constexpr int kSubH = 24;
 constexpr int kVideoH = 66;
 constexpr int kAudioH = 42;
 constexpr int kEdge = 7;
@@ -155,8 +156,9 @@ QRect TimelineWidget::trackRect(Track t) const
     const int y0 = kRulerH + kGap;
     switch (t) {
     case TextTrack: return {0, y0, width(), kTextH};
-    case VideoTrack: return {0, y0 + kTextH + kGap, width(), kVideoH};
-    case AudioTrack: return {0, y0 + kTextH + kVideoH + 2 * kGap, width(), kAudioH};
+    case SubtitleTrack: return {0, y0 + kTextH + kGap, width(), kSubH};
+    case VideoTrack: return {0, y0 + kTextH + kSubH + 2 * kGap, width(), kVideoH};
+    case AudioTrack: return {0, y0 + kTextH + kSubH + kVideoH + 3 * kGap, width(), kAudioH};
     }
     return {};
 }
@@ -181,9 +183,9 @@ QRectF TimelineWidget::videoRect(const EditProject &p, int i) const
                   tr.height() - 2);
 }
 
-QRectF TimelineWidget::textRect(const TextClip &t) const
+QRectF TimelineWidget::textRect(const TextClip &t, Track track) const
 {
-    const QRect tr = trackRect(TextTrack);
+    const QRect tr = trackRect(track);
     return QRectF(kGutter + t.start * m_pps - m_scroll->value() + 1, tr.top() + 1,
                   std::max(4.0, t.duration * m_pps - 2), tr.height() - 2);
 }
@@ -233,6 +235,12 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint &pos) const
             if (r.contains(pos))
                 return {{Selection::Text, p.texts.at(i).id}, edgeOf(r)};
         }
+    } else if (trackRect(SubtitleTrack).contains(pos)) {
+        for (int i = p.subtitles.size() - 1; i >= 0; --i) {
+            const QRectF r = textRect(p.subtitles.at(i), SubtitleTrack);
+            if (r.contains(pos))
+                return {{Selection::Subtitle, p.subtitles.at(i).id}, edgeOf(r)};
+        }
     } else if (trackRect(AudioTrack).contains(pos)) {
         for (int i = p.audio.size() - 1; i >= 0; --i) {
             const QRectF r = audioRect(p.audio.at(i));
@@ -260,6 +268,9 @@ double TimelineWidget::snap(double t, const QSet<QString> &ignore, bool *snapped
         if (!ignore.contains(c.id))
             pts << c.start << c.end();
     for (const AudioClip &c : p.audio)
+        if (!ignore.contains(c.id))
+            pts << c.start << c.end();
+    for (const TextClip &c : p.subtitles)
         if (!ignore.contains(c.id))
             pts << c.start << c.end();
     const double threshold = 8 / m_pps;
@@ -425,12 +436,13 @@ void TimelineWidget::updateDrag(const QPoint &pos)
             else
                 d.out = std::clamp(c.out + dt * c.speed, c.in + EditProject::kMinClip * c.speed, c.maxOut());
         }
-    } else if (sel.type == Selection::Text) {
-        const int i = orig.indexOfText(sel.id);
+    } else if (sel.type == Selection::Text || sel.type == Selection::Subtitle) {
+        const bool sub = sel.type == Selection::Subtitle;
+        const int i = sub ? orig.indexOfSubtitle(sel.id) : orig.indexOfText(sel.id);
         if (i < 0)
             return;
-        const TextClip &c = orig.texts.at(i);
-        TextClip &d = m_dragProject.texts[i];
+        const TextClip &c = sub ? orig.subtitles.at(i) : orig.texts.at(i);
+        TextClip &d = sub ? m_dragProject.subtitles[i] : m_dragProject.texts[i];
         if (m_mode == Mode::Move) {
             double start = snap(c.start + delta, self, &snapped);
             if (snapped) {
@@ -533,6 +545,13 @@ void TimelineWidget::finishDrag()
             const TextClip &d = result.texts.at(i);
             if (d.start != orig.texts.at(i).start || d.duration != orig.texts.at(i).duration)
                 emit textTimingChanged(sel.id, d.start, d.duration);
+        }
+    } else if (sel.type == Selection::Subtitle) {
+        const int i = orig.indexOfSubtitle(sel.id);
+        if (i >= 0) {
+            const TextClip &d = result.subtitles.at(i);
+            if (d.start != orig.subtitles.at(i).start || d.duration != orig.subtitles.at(i).duration)
+                emit subtitleTimingChanged(sel.id, d.start, d.duration);
         }
     } else if (sel.type == Selection::Audio) {
         const int i = orig.indexOfAudio(sel.id);
@@ -649,11 +668,15 @@ void TimelineWidget::paintEvent(QPaintEvent *)
         Track track;
         const char *icon;
         QString tip;
-    } tracks[] = {{TextTrack, "type", tr("Textes")}, {VideoTrack, "film", tr("Vidéo")}, {AudioTrack, "music", tr("Audio")}};
+    } tracks[] = {{TextTrack, "type", tr("Textes")},
+                  {SubtitleTrack, "captions", tr("Sous-titres")},
+                  {VideoTrack, "film", tr("Vidéo")},
+                  {AudioTrack, "music", tr("Audio")}};
     for (const auto &t : tracks) {
         const QRect r = trackRect(t.track);
         p.fillRect(QRect(kGutter, r.top(), width() - kGutter, r.height()), theme::background);
-        p.drawPixmap(QPoint((kGutter - 18) / 2, r.center().y() - 9), icons::pixmap(t.icon, theme::textMuted, 18));
+        const int icon = t.track == SubtitleTrack ? 16 : 18;
+        p.drawPixmap(QPoint((kGutter - icon) / 2, r.center().y() - icon / 2), icons::pixmap(t.icon, theme::textMuted, icon));
     }
 
     p.save();
@@ -689,6 +712,17 @@ void TimelineWidget::paintEvent(QPaintEvent *)
     // Textes et audio
     for (const TextClip &t : proj.texts)
         paintTextClip(p, t, m_selection.type == Selection::Text && m_selection.id == t.id);
+    for (const TextClip &t : proj.subtitles)
+        paintTextClip(p, t, m_selection.type == Selection::Subtitle && m_selection.id == t.id, true);
+    if (proj.subtitles.isEmpty() && !proj.video.isEmpty()) {
+        p.setPen(theme::textMuted);
+        QFont f = font();
+        f.setPointSizeF(f.pointSizeF() * 0.85);
+        p.setFont(f);
+        p.drawText(trackRect(SubtitleTrack).adjusted(kGutter + 12, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                   tr("Cliquez sur « Sous-titres auto » pour sous-titrer la vidéo d'après le son."));
+        p.setFont(font());
+    }
     for (const AudioClip &a : proj.audio)
         paintAudioClip(p, a, m_selection.type == Selection::Audio && m_selection.id == a.id);
 
@@ -836,6 +870,8 @@ void TimelineWidget::paintVideoClip(QPainter &p, const EditProject &proj, int i,
         badges << QStringLiteral("◐");
     if (!c.effects.isEmpty())
         badges << QStringLiteral("FX %1").arg(c.effects.size());
+    if (zoom::isActive(c.zoomKeys))
+        badges << QStringLiteral("ZOOM");
     const bool silent = c.muted || (c.kind != MediaKind::Image && !c.hasAudio);
     const QString name = QFileInfo(c.path).completeBaseName();
     const QString label = fmt::duration(c.length()) + QStringLiteral("  ") + name;
@@ -852,6 +888,19 @@ void TimelineWidget::paintVideoClip(QPainter &p, const EditProject &proj, int i,
     }
     if (!badgeText.isEmpty())
         p.drawText(badgeArea, Qt::AlignRight | Qt::AlignVCenter, badgeText);
+    // Images clés de zoom : losanges en bas du clip.
+    if (zoom::isActive(c.zoomKeys)) {
+        const double x0 = kGutter + proj.clipStart(i) * m_pps - m_scroll->value();
+        p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+        p.setBrush(QColor(0xFA, 0xCC, 0x15));
+        for (const ZoomKey &k : c.zoomKeys) {
+            const QPointF pt(x0 + k.time * m_pps, r.bottom() - 7);
+            QPolygonF d;
+            d << QPointF(pt.x(), pt.y() - 4) << QPointF(pt.x() + 4, pt.y()) << QPointF(pt.x(), pt.y() + 4)
+              << QPointF(pt.x() - 4, pt.y());
+            p.drawPolygon(d);
+        }
+    }
     if (media && media->failed) {
         p.fillRect(r, QColor(248, 113, 113, 90));
         p.drawText(r.adjusted(8, 18, -8, 0), Qt::AlignLeft | Qt::AlignVCenter, media->error);
@@ -874,12 +923,12 @@ void TimelineWidget::paintVideoClip(QPainter &p, const EditProject &proj, int i,
     }
 }
 
-void TimelineWidget::paintTextClip(QPainter &p, const TextClip &t, bool selected)
+void TimelineWidget::paintTextClip(QPainter &p, const TextClip &t, bool selected, bool subtitle)
 {
-    const QRectF r = textRect(t);
+    const QRectF r = textRect(t, subtitle ? SubtitleTrack : TextTrack);
     if (r.right() < kGutter || r.left() > width())
         return;
-    QColor fill = textColor();
+    QColor fill = subtitle ? QColor(0xF5, 0x9E, 0x0B) : textColor();
     fill.setAlpha(selected ? 230 : 170);
     p.setPen(selected ? QPen(selectionColor(), 2) : Qt::NoPen);
     p.setBrush(fill);
@@ -894,7 +943,7 @@ void TimelineWidget::paintTextClip(QPainter &p, const TextClip &t, bool selected
     if (s.isEmpty())
         s = tr("(texte vide)");
     p.drawText(area, Qt::AlignVCenter | Qt::AlignLeft,
-               p.fontMetrics().elidedText(QStringLiteral("T  ") + s, Qt::ElideRight, int(area.width())));
+               p.fontMetrics().elidedText(subtitle ? s : QStringLiteral("T  ") + s, Qt::ElideRight, int(area.width())));
 }
 
 void TimelineWidget::paintAudioClip(QPainter &p, const AudioClip &a, bool selected)

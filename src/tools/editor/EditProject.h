@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tools/editor/ColorGrade.h"
+#include "tools/editor/ZoomMotion.h"
 
 #include <QColor>
 #include <QJsonObject>
@@ -57,6 +58,7 @@ struct VideoClip
     bool muted = false;
     FitMode fit = FitMode::Fit;
     double zoom = 1;            // 1 – 3 (recadrage)
+    QVector<ZoomKey> zoomKeys;  // zooms animés (images clés, temps depuis le début du clip)
     ColorGrade color;
     QVector<ClipEffect> effects; // appliqués dans l'ordre, après la couleur
     QString transition;         // transition vers le clip suivant ("" = coupe franche)
@@ -166,6 +168,18 @@ struct EditProject
     QVector<VideoClip> video;
     QVector<TextClip> texts;
     QVector<AudioClip> audio;
+    // Sous-titres : chaque réplique est un TextClip dont seuls le texte et le minutage comptent ;
+    // l'apparence commune vient de « subtitleStyle ».
+    QVector<TextClip> subtitles;
+    TextClip subtitleStyle = defaultSubtitleStyle();
+
+    static TextClip defaultSubtitleStyle();
+    // Réplique i avec l'apparence commune (pour l'aperçu et l'export).
+    TextClip styledSubtitle(int i) const;
+    int indexOfSubtitle(const QString &id) const;
+    QString splitSubtitle(const QString &id, double t);
+    // Trie les répliques et supprime les chevauchements (la précédente est raccourcie).
+    void tidySubtitles();
 
     // Rapport largeur / hauteur.
     double aspectValue() const;

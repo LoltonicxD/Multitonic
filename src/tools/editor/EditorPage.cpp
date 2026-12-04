@@ -12,6 +12,9 @@
 #include "tools/editor/MediaPool.h"
 #include "tools/editor/PreviewEngine.h"
 #include "tools/editor/PreviewWidget.h"
+#include "tools/editor/SubtitlePanel.h"
+#include "tools/editor/Subtitles.h"
+#include "tools/editor/ZoomPanel.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -215,6 +218,7 @@ EditorPage::EditorPage(QWidget *parent)
         m_timeline->setPosition(t, m_engine->isPlaying());
         m_preview->setPosition(t);
         m_timecode->setText(QStringLiteral("%1 / %2").arg(fmt::duration(t), fmt::duration(m_project.videoDuration())));
+        refreshZoomPlayhead();
     });
     connect(m_engine, &PreviewEngine::playingChanged, this, [this](bool playing) {
         m_playButton->setIcon(icons::icon(playing ? "pause" : "play", theme::text));
@@ -392,6 +396,20 @@ QWidget *EditorPage::buildPreviewPanel()
         m_project.texts[i].position = pos;
         commit();
     });
+    connect(m_preview, &PreviewWidget::pointPicked, this, [this](const QPointF &shown) {
+        // Le point cliqué est dans l'image affichée (déjà zoomée) : on revient à l'image du clip.
+        QPointF p = shown;
+        const int i = m_project.indexOfVideo(m_selection.id);
+        if (i >= 0 && m_selection.type == Selection::Video) {
+            const VideoClip &c = m_project.video.at(i);
+            const double local = std::clamp(m_engine->position() - m_project.clipStart(i), 0.0, c.length());
+            const QRectF r = zoom::sourceRect(zoom::evaluate(c.zoomKeys, local));
+            p = QPointF(r.left() + shown.x() * r.width(), r.top() + shown.y() * r.height());
+        }
+        m_zoomPanel->setPoint(p);
+        setZoomPicking(false);
+        emit AppEvents::instance()->statusMessage(tr("Point visé choisi : appliquez un préréglage ou une image clé."));
+    });
     connect(m_preview, &PreviewWidget::textEditRequested, this, [this](const QString &id) {
         select({Selection::Text, id});
         m_textPanel->focusEditor();
@@ -416,6 +434,8 @@ QWidget *EditorPage::buildInspector()
     m_audioPanel = new AudioPanel;
     m_transitionPanel = new TransitionPanel;
     m_effectsPanel = new EffectsPanel;
+    m_zoomPanel = new ZoomPanel;
+    m_subtitlePanel = new SubtitlePanel;
 
     m_clipTabs = new QTabWidget;
     m_clipTabs->setDocumentMode(true);
@@ -424,12 +444,14 @@ QWidget *EditorPage::buildInspector()
     m_clipTabs->addTab(scrollable(m_clipPanel), icons::icon("sliders", theme::text), tr("Montage"));
     m_clipTabs->addTab(scrollable(m_colorPanel), icons::icon("palette", theme::text), tr("Couleur"));
     m_clipTabs->addTab(scrollable(m_effectsPanel), icons::icon("sparkles", theme::text), tr("Effets"));
+    m_clipTabs->addTab(scrollable(m_zoomPanel), icons::icon("zoom-in", theme::text), tr("Zoom"));
 
     m_inspector->addWidget(scrollable(m_projectPanel));   // 0
     m_inspector->addWidget(m_clipTabs);                   // 1
     m_inspector->addWidget(scrollable(m_textPanel));      // 2
     m_inspector->addWidget(scrollable(m_audioPanel));     // 3
     m_inspector->addWidget(scrollable(m_transitionPanel)); // 4
+    m_inspector->addWidget(scrollable(m_subtitlePanel));  // 5
 
     connect(m_clipTabs, &QTabWidget::currentChanged, this, [this](int i) {
         QSettings().setValue("editor/clipTab", i);
@@ -437,6 +459,8 @@ QWidget *EditorPage::buildInspector()
             m_colorPanel->setSourceImage(m_engine->rawFrame(m_selection.id));
         if (i == 2 && m_selection.type == Selection::Video)
             updateEffectThumbnails();
+        if (i != 3)
+            setZoomPicking(false);
     });
     m_clipTabs->setCurrentIndex(QSettings().value("editor/clipTab", 0).toInt());
 
@@ -532,6 +556,51 @@ QWidget *EditorPage::buildInspector()
         emit AppEvents::instance()->statusMessage(tr("Effets appliqués aux %n clips.", nullptr, int(m_project.video.size())));
     });
 
+    // Zoom
+    connect(m_zoomPanel, &ZoomPanel::keysEdited, this, [this](const QVector<ZoomKey> &keys, const QString &key) {
+        const int i = m_project.indexOfVideo(m_selection.id);
+        if (i < 0 || m_selection.type != Selection::Video)
+            return;
+        checkpoint(QStringLiteral("zoom:") + key + ':' + m_selection.id);
+        m_project.video[i].zoomKeys = keys;
+        commit();
+    });
+    connect(m_zoomPanel, &ZoomPanel::pickPointRequested, this, &EditorPage::setZoomPicking);
+    connect(m_zoomPanel, &ZoomPanel::seekRequested, this, [this](double local) {
+        const int i = m_project.indexOfVideo(m_selection.id);
+        if (i < 0)
+            return;
+        m_engine->pause();
+        m_engine->seek(m_project.clipStart(i) + std::min(local, m_project.video.at(i).length() - 0.01));
+    });
+
+    // Sous-titres
+    connect(m_subtitlePanel, &SubtitlePanel::cueEdited, this, [this](const TextClip &cue, const QString &key) {
+        const int i = m_project.indexOfSubtitle(cue.id);
+        if (i < 0)
+            return;
+        checkpoint(QStringLiteral("subtitle:") + key + ':' + cue.id);
+        m_project.subtitles[i].text = cue.text;
+        m_project.subtitles[i].start = cue.start;
+        m_project.subtitles[i].duration = cue.duration;
+        commit();
+    });
+    connect(m_subtitlePanel, &SubtitlePanel::styleEdited, this, [this](const TextClip &style, const QString &key) {
+        checkpoint(QStringLiteral("subtitleStyle:") + key);
+        m_project.subtitleStyle = style;
+        commit();
+    });
+    connect(m_subtitlePanel, &SubtitlePanel::navigateRequested, this, [this](const QString &id) {
+        if (!id.isEmpty())
+            select({Selection::Subtitle, id});
+    });
+    connect(m_subtitlePanel, &SubtitlePanel::deleteRequested, this, &EditorPage::deleteSelection);
+    connect(m_subtitlePanel, &SubtitlePanel::splitRequested, this, &EditorPage::splitAtPlayhead);
+    connect(m_subtitlePanel, &SubtitlePanel::generateRequested, this, &EditorPage::generateSubtitles);
+    connect(m_subtitlePanel, &SubtitlePanel::importRequested, this, &EditorPage::importSubtitles);
+    connect(m_subtitlePanel, &SubtitlePanel::exportRequested, this, &EditorPage::exportSubtitles);
+    connect(m_subtitlePanel, &SubtitlePanel::clearRequested, this, &EditorPage::clearSubtitles);
+
     // Texte
     connect(m_textPanel, &TextPanel::styleToAllRequested, this, [this](const TextClip &style) {
         if (m_project.texts.isEmpty())
@@ -580,6 +649,8 @@ QWidget *EditorPage::buildTimelinePanel()
     m_duplicateButton = toolButton(QStringLiteral("copy"), {}, tr("Dupliquer la sélection (Ctrl+D)"));
     auto *text = toolButton(QStringLiteral("type"), tr("Texte"), tr("Ajouter un texte à la tête de lecture (T)"));
     auto *music = toolButton(QStringLiteral("music"), tr("Musique"), tr("Ajouter une musique ou un son"));
+    auto *subs = toolButton(QStringLiteral("captions"), tr("Sous-titres auto"),
+                            tr("Sous-titrer automatiquement la vidéo d'après le son (reconnaissance vocale)"));
     auto *zoomOut = toolButton(QStringLiteral("zoom-out"), {}, tr("Dézoomer (Ctrl+molette)"));
     auto *zoomIn = toolButton(QStringLiteral("zoom-in"), {}, tr("Zoomer (Ctrl+molette)"));
     auto *fit = toolButton(QStringLiteral("compare"), tr("Tout voir"), tr("Ajuster la timeline à la fenêtre"));
@@ -594,6 +665,7 @@ QWidget *EditorPage::buildTimelinePanel()
     bar->addSpacing(6);
     bar->addWidget(text);
     bar->addWidget(music);
+    bar->addWidget(subs);
     bar->addStretch();
     bar->addWidget(zoomOut);
     bar->addWidget(zoomIn);
@@ -608,6 +680,7 @@ QWidget *EditorPage::buildTimelinePanel()
     connect(m_duplicateButton, &QToolButton::clicked, this, &EditorPage::duplicateSelection);
     connect(text, &QToolButton::clicked, this, &EditorPage::addText);
     connect(music, &QToolButton::clicked, this, &EditorPage::addMusic);
+    connect(subs, &QToolButton::clicked, this, &EditorPage::generateSubtitles);
     connect(zoomOut, &QToolButton::clicked, m_timeline, &TimelineWidget::zoomOut);
     connect(zoomIn, &QToolButton::clicked, m_timeline, &TimelineWidget::zoomIn);
     connect(fit, &QToolButton::clicked, m_timeline, &TimelineWidget::zoomToFit);
@@ -639,6 +712,15 @@ QWidget *EditorPage::buildTimelinePanel()
         checkpoint();
         m_project.texts[i].start = start;
         m_project.texts[i].duration = d;
+        commit();
+    });
+    connect(m_timeline, &TimelineWidget::subtitleTimingChanged, this, [this](const QString &id, double start, double d) {
+        const int i = m_project.indexOfSubtitle(id);
+        if (i < 0)
+            return;
+        checkpoint();
+        m_project.subtitles[i].start = start;
+        m_project.subtitles[i].duration = d;
         commit();
     });
     connect(m_timeline, &TimelineWidget::audioTimingChanged, this,
@@ -748,7 +830,8 @@ void EditorPage::refresh()
                             ? m_project.indexOfVideo(m_selection.id) >= 0
                             : m_selection.type == Selection::Text ? m_project.indexOfText(m_selection.id) >= 0
                             : m_selection.type == Selection::Audio ? m_project.indexOfAudio(m_selection.id) >= 0
-                                                                   : true;
+                            : m_selection.type == Selection::Subtitle ? m_project.indexOfSubtitle(m_selection.id) >= 0
+                                                                      : true;
     if (!exists)
         m_selection = {};
     m_engine->setProject(m_project);
@@ -768,6 +851,8 @@ void EditorPage::refresh()
     m_deleteButton->setEnabled(hasSel);
     m_duplicateButton->setEnabled(hasSel);
     m_splitButton->setEnabled(!m_project.video.isEmpty() || !m_project.texts.isEmpty() || !m_project.audio.isEmpty());
+    if (m_selection.type != Selection::Video)
+        setZoomPicking(false);
     refreshInspector();
     refreshTitle();
 }
@@ -796,9 +881,15 @@ void EditorPage::refreshInspector()
         m_clipPanel->setClip(c, m_media->entry(c.path), i == m_project.video.size() - 1);
         m_colorPanel->setGrade(c.color);
         m_effectsPanel->setClip(c);
+        m_zoomPanel->setClip(c.id, c.zoomKeys, c.length());
+        refreshZoomPlayhead();
         m_inspector->setCurrentIndex(1);
         break;
     }
+    case Selection::Subtitle:
+        m_subtitlePanel->setProject(m_project, m_selection.id);
+        m_inspector->setCurrentIndex(5);
+        break;
     case Selection::Text:
         m_textPanel->setText(m_project.texts.at(m_project.indexOfText(m_selection.id)));
         m_inspector->setCurrentIndex(2);
@@ -838,6 +929,11 @@ void EditorPage::select(const Selection &s)
         const double t = m_engine->position();
         if (i >= 0 && (t < m_project.clipStart(i) || t >= m_project.clipEnd(i)))
             m_engine->seek(m_project.clipStart(i) + 0.01);
+    } else if (s.type == Selection::Subtitle && !m_engine->isPlaying()) {
+        const int i = m_project.indexOfSubtitle(s.id);
+        const double t = m_engine->position();
+        if (i >= 0 && (t < m_project.subtitles[i].start || t >= m_project.subtitles[i].end()))
+            m_engine->seek(m_project.subtitles[i].start + std::min(0.05, m_project.subtitles[i].duration / 2));
     } else if (s.type == Selection::Text && !m_engine->isPlaying()) {
         const int i = m_project.indexOfText(s.id);
         const double t = m_engine->position();
@@ -1185,6 +1281,9 @@ void EditorPage::splitAtPlayhead()
     } else if (m_selection.type == Selection::Audio) {
         newId = next.splitAudio(m_selection.id, t);
         type = Selection::Audio;
+    } else if (m_selection.type == Selection::Subtitle) {
+        newId = next.splitSubtitle(m_selection.id, t);
+        type = Selection::Subtitle;
     }
     if (newId.isEmpty()) {
         newId = next.splitVideo(t);
@@ -1215,6 +1314,16 @@ void EditorPage::deleteSelection()
     case Selection::Audio:
         m_project.audio.removeAt(m_project.indexOfAudio(m_selection.id));
         break;
+    case Selection::Subtitle: {
+        // Après suppression, on passe à la réplique suivante pour enchaîner les corrections.
+        const int i = m_project.indexOfSubtitle(m_selection.id);
+        m_project.subtitles.removeAt(i);
+        const Selection next = i < m_project.subtitles.size() ? Selection{Selection::Subtitle, m_project.subtitles.at(i).id}
+                                                              : Selection{};
+        m_selection = next;
+        commit();
+        return;
+    }
     case Selection::Transition: {
         const int i = m_project.indexOfVideo(m_selection.id);
         if (i >= 0)
@@ -1250,6 +1359,15 @@ void EditorPage::duplicateSelection()
         created = {Selection::Text, t.id};
         break;
     }
+    case Selection::Subtitle: {
+        checkpoint();
+        TextClip t = m_project.subtitles.at(m_project.indexOfSubtitle(m_selection.id));
+        t.id = EditProject::newId();
+        t.start = t.end();
+        m_project.subtitles.append(t);
+        created = {Selection::Subtitle, t.id};
+        break;
+    }
     case Selection::Audio: {
         checkpoint();
         AudioClip a = m_project.audio.at(m_project.indexOfAudio(m_selection.id));
@@ -1275,7 +1393,15 @@ void EditorPage::stepFrames(int frames)
 void EditorPage::showContextMenu(const Selection &s, const QPoint &globalPos, double time)
 {
     QMenu menu(this);
-    if (s.type == Selection::Video || s.type == Selection::Text || s.type == Selection::Audio) {
+    if (s.type == Selection::Subtitle) {
+        menu.addAction(icons::icon("scissors"), tr("Diviser à la tête de lecture"), this, &EditorPage::splitAtPlayhead);
+        menu.addAction(icons::icon("download"), tr("Exporter les sous-titres (.srt)…"), this, &EditorPage::exportSubtitles);
+        menu.addAction(icons::icon("captions"), tr("Générer à nouveau…"), this, &EditorPage::generateSubtitles);
+        menu.addSeparator();
+        menu.addAction(icons::icon("trash", theme::danger), tr("Supprimer ce sous-titre"), this, &EditorPage::deleteSelection);
+        menu.addAction(icons::icon("trash", theme::danger), tr("Supprimer tous les sous-titres"), this,
+                       &EditorPage::clearSubtitles);
+    } else if (s.type == Selection::Video || s.type == Selection::Text || s.type == Selection::Audio) {
         menu.addAction(icons::icon("scissors"), tr("Diviser à la tête de lecture"), this, &EditorPage::splitAtPlayhead);
         menu.addAction(icons::icon("copy"), tr("Dupliquer"), this, &EditorPage::duplicateSelection);
         if (s.type == Selection::Video) {
@@ -1284,6 +1410,30 @@ void EditorPage::showContextMenu(const Selection &s, const QPoint &globalPos, do
             connect(color, &QAction::triggered, this, [this] { m_clipTabs->setCurrentIndex(1); });
             auto *fxAction = menu.addAction(icons::icon("sparkles"), tr("Effets…"));
             connect(fxAction, &QAction::triggered, this, [this] { m_clipTabs->setCurrentIndex(2); });
+            QMenu *zm = menu.addMenu(icons::icon("zoom-in"), tr("Zoom"));
+            for (const zoom::Preset &pr : zoom::presets()) {
+                zm->addAction(pr.label, this, [this, id = s.id, preset = pr.id] {
+                    const int idx = m_project.indexOfVideo(id);
+                    if (idx < 0)
+                        return;
+                    checkpoint();
+                    m_project.video[idx].zoomKeys = zoom::makePreset(
+                        preset, m_project.video[idx].length(), QSettings().value("editor/zoomIntensity", 50).toInt(),
+                        m_zoomPanel->point());
+                    commit();
+                });
+            }
+            zm->addSeparator();
+            zm->addAction(tr("Réglages du zoom…"), this, [this] { m_clipTabs->setCurrentIndex(3); });
+            if (!m_project.video[i].zoomKeys.isEmpty())
+                zm->addAction(tr("Retirer le zoom"), this, [this, id = s.id] {
+                    const int idx = m_project.indexOfVideo(id);
+                    if (idx < 0)
+                        return;
+                    checkpoint();
+                    m_project.video[idx].zoomKeys.clear();
+                    commit();
+                });
             if (i >= 0 && i + 1 < m_project.video.size()) {
                 QMenu *tm = menu.addMenu(icons::icon("blend"), tr("Transition vers le suivant"));
                 QHash<QString, QMenu *> sub;
@@ -1318,9 +1468,126 @@ void EditorPage::showContextMenu(const Selection &s, const QPoint &globalPos, do
             addText();
         });
         menu.addAction(icons::icon("music"), tr("Ajouter une musique…"), this, &EditorPage::addMusic);
+        menu.addAction(icons::icon("captions"), tr("Sous-titres automatiques…"), this, &EditorPage::generateSubtitles);
+        menu.addAction(icons::icon("upload"), tr("Importer des sous-titres (.srt)…"), this, &EditorPage::importSubtitles);
         menu.addAction(icons::icon("upload"), tr("Importer des médias…"), this, &EditorPage::importMedia);
     }
     menu.exec(globalPos);
+}
+
+// ---------------------------------------------------------------------------
+// Zoom et sous-titres
+// ---------------------------------------------------------------------------
+
+void EditorPage::refreshZoomPlayhead()
+{
+    const int i = m_selection.type == Selection::Video ? m_project.indexOfVideo(m_selection.id) : -1;
+    if (i < 0)
+        return;
+    const double local = m_engine->position() - m_project.clipStart(i);
+    m_zoomPanel->setPlayhead(local >= -1e-6 && local <= m_project.video.at(i).length() + 1e-6 ? std::max(0.0, local) : -1);
+}
+
+void EditorPage::setZoomPicking(bool on)
+{
+    if (m_preview->pickMode() == on)
+        return;
+    m_preview->setPickMode(on);
+    m_zoomPanel->setPicking(on);
+    if (on)
+        m_engine->pause();
+}
+
+void EditorPage::generateSubtitles()
+{
+    if (m_project.video.isEmpty()) {
+        QMessageBox::information(this, tr("Sous-titres automatiques"),
+                                 tr("Ajoutez d'abord des vidéos à la timeline : les sous-titres sont créés d'après leur son."));
+        return;
+    }
+    m_engine->pause();
+    SubtitleDialog dlg(m_project, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    const QVector<TextClip> cues = dlg.cues();
+    if (cues.isEmpty())
+        return;
+    checkpoint();
+    if (dlg.replaceExisting())
+        m_project.subtitles.clear();
+    m_project.subtitles += cues;
+    m_project.tidySubtitles();
+    commit();
+    select({Selection::Subtitle, cues.first().id});
+    emit AppEvents::instance()->statusMessage(
+        tr("%n sous-titres créés : cliquez sur une réplique pour la corriger.", nullptr, int(cues.size())));
+}
+
+void EditorPage::importSubtitles()
+{
+    QSettings st;
+    const QString file = QFileDialog::getOpenFileName(this, tr("Importer des sous-titres"),
+                                                      st.value("editor/subtitleDir").toString(),
+                                                      tr("Sous-titres (*.srt *.vtt);;Tous les fichiers (*)"));
+    if (file.isEmpty())
+        return;
+    st.setValue("editor/subtitleDir", QFileInfo(file).absolutePath());
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Importer des sous-titres"), tr("Impossible de lire ce fichier."));
+        return;
+    }
+    QString error;
+    const QVector<TextClip> cues = subtitles::fromSrt(QString::fromUtf8(f.readAll()), &error);
+    if (cues.isEmpty()) {
+        QMessageBox::warning(this, tr("Importer des sous-titres"), error);
+        return;
+    }
+    checkpoint();
+    if (!m_project.subtitles.isEmpty()
+        && QMessageBox::question(this, tr("Importer des sous-titres"),
+                                 tr("Remplacer les sous-titres actuels par ceux du fichier ?"))
+               == QMessageBox::Yes)
+        m_project.subtitles.clear();
+    m_project.subtitles += cues;
+    m_project.tidySubtitles();
+    commit();
+    select({Selection::Subtitle, cues.first().id});
+}
+
+void EditorPage::exportSubtitles()
+{
+    if (m_project.subtitles.isEmpty())
+        return;
+    QSettings st;
+    const QString base = m_projectPath.isEmpty() ? tr("sous-titres") : QFileInfo(m_projectPath).completeBaseName();
+    const QString dir = st.value("editor/subtitleDir", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).toString();
+    const QString file = QFileDialog::getSaveFileName(this, tr("Exporter les sous-titres"),
+                                                      QDir(dir).filePath(base + QStringLiteral(".srt")),
+                                                      tr("Sous-titres SubRip (*.srt)"));
+    if (file.isEmpty())
+        return;
+    st.setValue("editor/subtitleDir", QFileInfo(file).absolutePath());
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly) || f.write(subtitles::toSrt(m_project.subtitles).toUtf8()) < 0 || !f.commit()) {
+        QMessageBox::warning(this, tr("Exporter les sous-titres"), tr("Impossible d'écrire %1").arg(QDir::toNativeSeparators(file)));
+        return;
+    }
+    emit AppEvents::instance()->statusMessage(tr("Sous-titres enregistrés : %1").arg(QDir::toNativeSeparators(file)));
+}
+
+void EditorPage::clearSubtitles()
+{
+    if (m_project.subtitles.isEmpty())
+        return;
+    if (QMessageBox::question(this, tr("Sous-titres"),
+                              tr("Supprimer les %n sous-titres ?", nullptr, int(m_project.subtitles.size())))
+        != QMessageBox::Yes)
+        return;
+    checkpoint();
+    m_project.subtitles.clear();
+    m_selection = {};
+    commit();
 }
 
 // ---------------------------------------------------------------------------

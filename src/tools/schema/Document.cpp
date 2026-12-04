@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLineF>
 #include <QObject>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -107,6 +108,7 @@ QJsonObject Document::toJson() const
     o[QStringLiteral("author")] = author;
     o[QStringLiteral("date")] = date;
     o[QStringLiteral("revision")] = revision;
+    o[QStringLiteral("detailedView")] = detailedView;
 
     QJsonArray els;
     for (const auto &e : elements) {
@@ -140,6 +142,10 @@ QJsonObject Document::toJson() const
             j[QStringLiteral("length")] = e.lengthM;
         if (e.depthM > 0)
             j[QStringLiteral("depth")] = e.depthM;
+        if (e.detailed)
+            j[QStringLiteral("detailed")] = true;
+        if (!e.photo.isEmpty())
+            j[QStringLiteral("photo")] = QString::fromLatin1(e.photo.toBase64());
         els.append(j);
     }
     o[QStringLiteral("elements")] = els;
@@ -159,6 +165,19 @@ QJsonObject Document::toJson() const
             j[QStringLiteral("bend")] = c.bend;
         if (c.color.isValid())
             j[QStringLiteral("color")] = colorStr(c.color);
+        if (c.fromEl.isEmpty()) {
+            j[QStringLiteral("ax")] = c.freeA.x();
+            j[QStringLiteral("ay")] = c.freeA.y();
+        }
+        if (c.toEl.isEmpty()) {
+            j[QStringLiteral("bx")] = c.freeB.x();
+            j[QStringLiteral("by")] = c.freeB.y();
+        }
+        if (c.isSimple()) {
+            j[QStringLiteral("width")] = c.width;
+            if (c.dash)
+                j[QStringLiteral("dash")] = c.dash;
+        }
         cs.append(j);
     }
     o[QStringLiteral("cables")] = cs;
@@ -196,6 +215,9 @@ Document Document::fromJson(const QJsonObject &o, QString *error)
     d.author = o.value(QStringLiteral("author")).toString();
     d.date = o.value(QStringLiteral("date")).toString();
     d.revision = o.value(QStringLiteral("revision")).toString(QStringLiteral("A"));
+    // Fichiers d'avant la vue photos : tout reste en vue détaillée (ports).
+    const bool legacy = !o.contains(QStringLiteral("detailedView"));
+    d.detailedView = o.value(QStringLiteral("detailedView")).toBool(legacy);
 
     for (const auto &v : o.value(QStringLiteral("elements")).toArray()) {
         const QJsonObject j = v.toObject();
@@ -220,6 +242,8 @@ Document Document::fromJson(const QJsonObject &o, QString *error)
         e.notes = j.value(QStringLiteral("notes")).toString();
         e.lengthM = j.value(QStringLiteral("length")).toDouble();
         e.depthM = j.value(QStringLiteral("depth")).toDouble();
+        e.detailed = j.value(QStringLiteral("detailed")).toBool(legacy);
+        e.photo = QByteArray::fromBase64(j.value(QStringLiteral("photo")).toString().toLatin1());
         d.elements << e;
     }
     for (const auto &v : o.value(QStringLiteral("cables")).toArray()) {
@@ -236,6 +260,10 @@ Document Document::fromJson(const QJsonObject &o, QString *error)
         c.style = styleFromId(j.value(QStringLiteral("style")).toString());
         c.bend = j.value(QStringLiteral("bend")).toDouble();
         c.color = colorFrom(j.value(QStringLiteral("color")));
+        c.freeA = QPointF(j.value(QStringLiteral("ax")).toDouble(), j.value(QStringLiteral("ay")).toDouble());
+        c.freeB = QPointF(j.value(QStringLiteral("bx")).toDouble(), j.value(QStringLiteral("by")).toDouble());
+        c.width = std::clamp(j.value(QStringLiteral("width")).toDouble(3), 1.0, 12.0);
+        c.dash = std::clamp(j.value(QStringLiteral("dash")).toInt(), 0, 2);
         d.cables << c;
     }
     for (const auto &v : o.value(QStringLiteral("notes")).toArray()) {
@@ -372,6 +400,7 @@ Element &Document::addElement(const QString &templateId, const QPointF &pos)
     e.uid = newUid();
     e.templateId = templateId;
     e.pos = pos;
+    e.detailed = detailedView;
     if (const Template *t = Library::find(templateId)) {
         e.lengthM = t->lengthM;
         e.depthM = t->depthM;
@@ -461,10 +490,45 @@ int Document::pruneCables()
                                 [&](const Cable &c) {
                                     const Element *a = element(c.fromEl);
                                     const Element *b = element(c.toEl);
+                                    if (c.isSimple()) {
+                                        // Trait libre : chaque extrémité est un appareil existant ou un point.
+                                        const bool okA = c.fromEl.isEmpty() || a;
+                                        const bool okB = c.toEl.isEmpty() || b;
+                                        return !okA || !okB || (c.fromEl.isEmpty() && c.toEl.isEmpty() && c.freeA == c.freeB);
+                                    }
                                     return !a || !b || !a->port(c.fromPort) || !b->port(c.toPort);
                                 }),
                  cables.end());
     return before - cables.size();
+}
+
+QString Document::addLine(const QString &elA, const QPointF &a, const QString &elB, const QPointF &b,
+                          const QColor &color, double width)
+{
+    const bool hasA = !elA.isEmpty() && element(elA), hasB = !elB.isEmpty() && element(elB);
+    if (hasA && hasB && elA == elB)
+        return {};
+    if (!hasA && !hasB && QLineF(a, b).length() < 4)
+        return {};
+    Cable c;
+    c.uid = newUid();
+    c.fromEl = hasA ? elA : QString();
+    c.toEl = hasB ? elB : QString();
+    c.freeA = a;
+    c.freeB = b;
+    c.color = color.isValid() ? color : QColor(0x3B, 0x82, 0xF6);
+    c.width = std::clamp(width, 1.0, 12.0);
+    c.style = (hasA && hasB) ? CableStyle::Orthogonal : CableStyle::Straight;
+    cables << c;
+    return c.uid;
+}
+
+void Document::setDetailedView(bool on)
+{
+    detailedView = on;
+    for (Element &e : elements)
+        if (e.tmpl() && e.tmpl()->kind == Kind::Device)
+            e.detailed = on;
 }
 
 Signal Document::cableSignal(const Cable &c) const
@@ -570,10 +634,28 @@ QVector<LegendRow> Document::legend() const
             it->power += e.tmpl()->power;
         }
     } else {
+        // Traits libres : une ligne par couleur, avec le premier nom donné à un trait de cette couleur.
+        for (const auto &c : cables) {
+            if (!c.isSimple())
+                continue;
+            auto it = std::find_if(rows.begin(), rows.end(), [&](const LegendRow &r) { return r.color == c.color; });
+            if (it == rows.end()) {
+                LegendRow r;
+                r.color = c.color;
+                rows << r;
+                it = rows.end() - 1;
+            }
+            it->count++;
+            if (it->label.isEmpty() && !c.label.trimmed().isEmpty())
+                it->label = c.label.trimmed();
+        }
+        for (auto &r : rows)
+            if (r.label.isEmpty())
+                r.label = QObject::tr("Liaison");
         for (const auto &info : signalInfos()) {
             int n = 0;
             for (const auto &c : cables)
-                if (cableSignal(c) == info.signal)
+                if (!c.isSimple() && cableSignal(c) == info.signal)
                     ++n;
             if (n) {
                 LegendRow r;
@@ -643,6 +725,8 @@ QSizeF deviceSize(const Element &e)
     const Template *t = e.tmpl();
     if (!t)
         return {160, 60};
+    if (!e.detailed)
+        return {kPictureW, kPictureH};
     int left = 0, right = 0;
     for (const auto &p : e.ports())
         (p.side == Side::Left ? left : right)++;
@@ -660,6 +744,83 @@ QPointF portLocalPos(const Element &e, const Port &p)
 QPointF portScenePos(const Element &e, const Port &p)
 {
     return e.pos + portLocalPos(e, p);
+}
+
+QPointF elementCenter(const Element &e)
+{
+    const Template *t = e.tmpl();
+    if (t && t->kind == Kind::Device) {
+        const QSizeF s = deviceSize(e);
+        return e.pos + QPointF(s.width() / 2, s.height() / 2);
+    }
+    return e.pos;
+}
+
+QPointF lineAnchor(const Element &e, const QPointF &toward, int *dir)
+{
+    const Template *t = e.tmpl();
+    if (t && t->kind == Kind::Device) {
+        const QSizeF s = deviceSize(e);
+        const bool right = toward.x() >= e.pos.x() + s.width() / 2;
+        if (dir)
+            *dir = right ? 1 : -1;
+        const double y = e.detailed ? kHeader / 2 : kPictureImageH / 2 + 8;
+        return e.pos + QPointF(right ? s.width() : 0, y);
+    }
+    // Projecteur ou structure : bord du symbole, côté visé.
+    const QSizeF s = symbolSize(e);
+    const bool right = toward.x() >= e.pos.x();
+    if (dir)
+        *dir = right ? 1 : -1;
+    return e.pos + QPointF((right ? 1 : -1) * std::max(s.width(), s.height()) / 2, 0);
+}
+
+bool cableEnds(const Document &d, const Cable &c, QPointF *a, int *da, QPointF *b, int *db)
+{
+    const Element *ea = d.element(c.fromEl);
+    const Element *eb = d.element(c.toEl);
+    if (!c.isSimple()) {
+        if (!ea || !eb)
+            return false;
+        const auto pa = ea->port(c.fromPort);
+        const auto pb = eb->port(c.toPort);
+        if (!pa || !pb)
+            return false;
+        // Appareil affiché en photo : le câble part du bord, comme un trait libre.
+        const QPointF ca = elementCenter(*ea), cb = elementCenter(*eb);
+        if (ea->detailed) {
+            *a = portScenePos(*ea, *pa);
+            *da = portDirection(*pa);
+        } else {
+            *a = lineAnchor(*ea, eb->detailed ? portScenePos(*eb, *pb) : cb, da);
+        }
+        if (eb->detailed) {
+            *b = portScenePos(*eb, *pb);
+            *db = portDirection(*pb);
+        } else {
+            *b = lineAnchor(*eb, ea->detailed ? *a : ca, db);
+        }
+        return true;
+    }
+    if (!c.fromEl.isEmpty() && !ea)
+        return false;
+    if (!c.toEl.isEmpty() && !eb)
+        return false;
+    const QPointF refA = ea ? elementCenter(*ea) : c.freeA;
+    const QPointF refB = eb ? elementCenter(*eb) : c.freeB;
+    if (ea) {
+        *a = lineAnchor(*ea, refB, da);
+    } else {
+        *a = c.freeA;
+        *da = refB.x() >= refA.x() ? 1 : -1;
+    }
+    if (eb) {
+        *b = lineAnchor(*eb, refA, db);
+    } else {
+        *b = c.freeB;
+        *db = refA.x() >= refB.x() ? 1 : -1;
+    }
+    return true;
 }
 
 QSizeF symbolSize(const Element &e)

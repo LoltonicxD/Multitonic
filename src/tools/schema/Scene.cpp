@@ -1,5 +1,7 @@
 #include "tools/schema/Scene.h"
 
+#include "tools/schema/Illustrations.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QCursor>
@@ -157,7 +159,7 @@ public:
             DeviceState st;
             st.selected = sel;
             st.hoverPort = m_hoverPort;
-            st.connecting = m_scene->connecting();
+            st.connecting = m_scene->connecting() || (m_scene->drawingLine() && m_scene->lineTarget() == m_uid);
             for (const auto &c : m_scene->doc().cables) {
                 if (c.fromEl == m_uid)
                     st.usedPorts.insert(c.fromPort);
@@ -169,6 +171,19 @@ public:
                     if (m_scene->isCandidate(m_uid, port.id))
                         st.candidatePorts.insert(port.id);
             drawDevice(*p, *e, m_scene->style(), st);
+            // Poignées de tracé sur les bords d'un appareil en photo.
+            if (!e->detailed && (m_hovered || m_scene->lineTool()) && !m_scene->drawingLine()) {
+                p->save();
+                p->setRenderHint(QPainter::Antialiasing);
+                const QColor c = m_scene->lineColor();
+                for (const QPointF &h : edgeHandles()) {
+                    const bool hot = QLineF(h, m_hoverLocal).length() <= kHandleRadius + 3;
+                    p->setPen(QPen(m_scene->style().canvas, 2));
+                    p->setBrush(c);
+                    p->drawEllipse(h, hot ? 7.0 : 5.5, hot ? 7.0 : 5.5);
+                }
+                p->restore();
+            }
             break;
         }
         case Kind::Fixture:
@@ -180,10 +195,31 @@ public:
         }
     }
 
+    static constexpr double kHandleRadius = 7;
+
+    // Poignées gauche / droite d'où l'on tire un trait (repère de l'appareil).
+    QVector<QPointF> edgeHandles() const
+    {
+        const Element *e = el();
+        if (!e || !isDevice() || e->detailed)
+            return {};
+        const QSizeF s = geom::deviceSize(*e);
+        const double y = geom::kPictureImageH / 2 + 8;
+        return {QPointF(0, y), QPointF(s.width(), y)};
+    }
+
+    bool onEdgeHandle(const QPointF &local) const
+    {
+        for (const QPointF &h : edgeHandles())
+            if (QLineF(h, local).length() <= kHandleRadius + 3)
+                return true;
+        return false;
+    }
+
     QString portAtLocal(const QPointF &local) const
     {
         const Element *e = el();
-        if (!e || !isDevice())
+        if (!e || !isDevice() || !e->detailed)
             return {};
         for (const auto &port : e->ports())
             if (QLineF(geom::portLocalPos(*e, port), local).length() <= 9)
@@ -220,6 +256,12 @@ protected:
     void mousePressEvent(QGraphicsSceneMouseEvent *ev) override
     {
         m_pressPos = pos();
+        if (ev->button() == Qt::LeftButton && onEdgeHandle(ev->pos())) {
+            m_lining = true;
+            m_scene->beginLine(m_uid, ev->scenePos());
+            ev->accept();
+            return;
+        }
         if (ev->button() == Qt::LeftButton) {
             const QString port = portAtLocal(ev->pos());
             if (!port.isEmpty()) {
@@ -238,6 +280,10 @@ protected:
             m_scene->updateConnect(ev->scenePos());
             return;
         }
+        if (m_lining) {
+            m_scene->updateLine(ev->scenePos());
+            return;
+        }
         QGraphicsItem::mouseMoveEvent(ev);
     }
 
@@ -248,14 +294,34 @@ protected:
             m_scene->endConnect(ev->scenePos());
             return;
         }
+        if (m_lining) {
+            m_lining = false;
+            m_scene->endLine(ev->scenePos());
+            return;
+        }
         QGraphicsItem::mouseReleaseEvent(ev);
         m_scene->itemReleased(pos() != m_pressPos);
     }
 
     void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *) override { emit m_scene->editRequested(m_uid); }
 
+    void hoverEnterEvent(QGraphicsSceneHoverEvent *ev) override
+    {
+        m_hovered = true;
+        hoverMoveEvent(ev);
+    }
+
     void hoverMoveEvent(QGraphicsSceneHoverEvent *ev) override
     {
+        const bool wasOnHandle = onEdgeHandle(m_hoverLocal);
+        m_hoverLocal = ev->pos();
+        if (onEdgeHandle(m_hoverLocal) != wasOnHandle)
+            update();
+        if (onEdgeHandle(m_hoverLocal)) {
+            setCursor(Qt::CrossCursor);
+            setToolTip(QObject::tr("Glissez pour tracer un câble vers un autre appareil"));
+            return;
+        }
         const QString port = portAtLocal(ev->pos());
         setHoverPort(port);
         if (!port.isEmpty()) {
@@ -279,8 +345,11 @@ protected:
 
     void hoverLeaveEvent(QGraphicsSceneHoverEvent *) override
     {
+        m_hovered = false;
+        m_hoverLocal = QPointF(-1000, -1000);
         setHoverPort({});
         unsetCursor();
+        update();
     }
 
 private:
@@ -288,7 +357,10 @@ private:
     QString m_uid;
     QString m_hoverPort;
     QPointF m_pressPos;
+    QPointF m_hoverLocal{-1000, -1000};
+    bool m_hovered = false;
     bool m_wiring = false;
+    bool m_lining = false;
     bool m_syncing = false;
 };
 
@@ -318,20 +390,14 @@ public:
         if (i < 0)
             return;
         const Cable &c = d.cables[i];
-        const Element *a = d.element(c.fromEl);
-        const Element *b = d.element(c.toEl);
-        if (!a || !b)
+        if (!geom::cableEnds(d, c, &m_a, &m_da, &m_b, &m_db))
             return;
-        const auto pa = a->port(c.fromPort);
-        const auto pb = b->port(c.toPort);
-        if (!pa || !pb)
-            return;
-        m_a = geom::portScenePos(*a, *pa);
-        m_b = geom::portScenePos(*b, *pb);
-        m_da = geom::portDirection(*pa);
-        m_db = geom::portDirection(*pb);
         m_path = geom::cablePath(m_a, m_da, m_b, m_db, c.bend, c.style);
-        m_arrow = pb->dir == Dir::In;
+        m_arrow = false;
+        if (!c.isSimple())
+            if (const Element *b = d.element(c.toEl))
+                if (const auto pb = b->port(c.toPort))
+                    m_arrow = pb->dir == Dir::In;
         update();
     }
 
@@ -340,8 +406,14 @@ public:
     QPainterPath shape() const override
     {
         QPainterPathStroker st;
-        st.setWidth(10);
-        return st.createStroke(m_path);
+        const Cable *c = m_scene->doc().cable(m_uid);
+        st.setWidth(c && c->isSimple() ? std::max(10.0, c->width + 6) : 10.0);
+        QPainterPath shape = st.createStroke(m_path);
+        if (c && c->fromEl.isEmpty())
+            shape.addEllipse(m_a, 8, 8);
+        if (c && c->toEl.isEmpty())
+            shape.addEllipse(m_b, 8, 8);
+        return shape;
     }
 
     void paint(QPainter *p, const QStyleOptionGraphicsItem *, QWidget *) override
@@ -351,6 +423,23 @@ public:
         if (i < 0)
             return;
         const Cable &c = d.cables[i];
+        if (c.isSimple()) {
+            const Qt::PenStyle st = c.dash == 1 ? Qt::DashLine : c.dash == 2 ? Qt::DotLine : Qt::SolidLine;
+            drawCable(*p, m_path, c.color.isValid() ? c.color : QColor(0x3B, 0x82, 0xF6), st, isSelected(), m_hover,
+                      c.label, m_scene->style(), false, c.width);
+            // Extrémités libres : petites pastilles (déplaçables quand le trait est sélectionné).
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(QPen(m_scene->style().canvas, 1.5));
+            p->setBrush(c.color.isValid() ? c.color : QColor(0x3B, 0x82, 0xF6));
+            const double r = isSelected() ? 6 : std::max(3.0, c.width * 0.9);
+            if (c.fromEl.isEmpty())
+                p->drawEllipse(m_a, r, r);
+            if (c.toEl.isEmpty())
+                p->drawEllipse(m_b, r, r);
+            p->restore();
+            return;
+        }
         const auto &info = signalInfo(d.cableSignal(c));
         drawCable(*p, m_path, c.color.isValid() ? c.color : info.color, info.style, isSelected(), m_hover, c.label,
                   m_scene->style(), m_arrow);
@@ -379,6 +468,11 @@ protected:
                 setToolTip(QStringLiteral("%1 · %2  →  %3 · %4<br><i>%5</i>")
                                .arg(a->label.toHtmlEscaped(), pa->label.toHtmlEscaped(), b->label.toHtmlEscaped(),
                                     pb->label.toHtmlEscaped(), signalInfo(pa->signal).name));
+            else if (c.isSimple())
+                setToolTip(QStringLiteral("<b>%1</b><br>%2  —  %3")
+                               .arg((c.label.isEmpty() ? QObject::tr("Liaison") : c.label).toHtmlEscaped(),
+                                    a ? a->label.toHtmlEscaped() : QObject::tr("point libre"),
+                                    b ? b->label.toHtmlEscaped() : QObject::tr("point libre")));
         }
         update();
     }
@@ -394,6 +488,19 @@ protected:
         const bool wasSelected = isSelected();
         QGraphicsItem::mousePressEvent(ev);
         Cable *c = m_scene->doc().cable(m_uid);
+        // Extrémité libre d'un trait : on la déplace.
+        if (ev->button() == Qt::LeftButton && c && c->isSimple()) {
+            m_endDrag = 0;
+            if (c->fromEl.isEmpty() && QLineF(ev->scenePos(), m_a).length() <= 9)
+                m_endDrag = 1;
+            else if (c->toEl.isEmpty() && QLineF(ev->scenePos(), m_b).length() <= 9)
+                m_endDrag = 2;
+            if (m_endDrag) {
+                m_startEnd = m_endDrag == 1 ? c->freeA : c->freeB;
+                setCursor(Qt::SizeAllCursor);
+                return;
+            }
+        }
         if (ev->button() == Qt::LeftButton && wasSelected && c && c->style != CableStyle::Straight) {
             m_dragging = true;
             m_startBend = c->bend;
@@ -405,6 +512,16 @@ protected:
 
     void mouseMoveEvent(QGraphicsSceneMouseEvent *ev) override
     {
+        if (m_endDrag) {
+            if (Cable *c = m_scene->doc().cable(m_uid)) {
+                QPointF p = ev->scenePos();
+                if (snapEnabled())
+                    p = QPointF(geom::snap(p.x()), geom::snap(p.y()));
+                (m_endDrag == 1 ? c->freeA : c->freeB) = p;
+                recompute();
+            }
+            return;
+        }
         if (!m_dragging)
             return;
         Cable *c = m_scene->doc().cable(m_uid);
@@ -419,6 +536,15 @@ protected:
     void mouseReleaseEvent(QGraphicsSceneMouseEvent *ev) override
     {
         QGraphicsItem::mouseReleaseEvent(ev);
+        if (m_endDrag) {
+            Cable *c = m_scene->doc().cable(m_uid);
+            const QPointF now = c ? (m_endDrag == 1 ? c->freeA : c->freeB) : m_startEnd;
+            m_endDrag = 0;
+            unsetCursor();
+            if (now != m_startEnd)
+                m_scene->commit();
+            return;
+        }
         if (m_dragging) {
             m_dragging = false;
             unsetCursor();
@@ -442,6 +568,8 @@ private:
     bool m_horizontal = true;
     double m_startBend = 0;
     QPointF m_pressScene;
+    int m_endDrag = 0;          // 1 = extrémité A, 2 = extrémité B
+    QPointF m_startEnd;
 };
 
 // ===========================================================================
@@ -852,11 +980,14 @@ QString Scene::addFromTemplate(const QString &templateId, const QPointF &scenePo
     if (t->kind == Kind::Device) {
         Element probe;
         probe.templateId = templateId;
+        probe.detailed = m_doc.detailedView;
         const QSizeF s = geom::deviceSize(probe);
-        pos -= QPointF(s.width() / 2, geom::kHeader / 2);
+        pos -= QPointF(s.width() / 2, probe.detailed ? geom::kHeader / 2 : s.height() / 2);
     }
     pos = QPointF(geom::snap(pos.x()), geom::snap(pos.y()));
     Element &e = m_doc.addElement(templateId, pos);
+    if (t->kind == Kind::Device)
+        e.photo = libraryPhoto(templateId);   // photo déjà choisie pour ce modèle
     const QString uid = e.uid;
     auto *it = new ElementItem(this, uid);
     addItem(it);
@@ -932,6 +1063,9 @@ QJsonObject Scene::selectionJson() const
     for (const auto &c : m_doc.cables)
         if (els.contains(c.fromEl) && els.contains(c.toEl))
             part.cables << c;
+        else if (c.isSimple() && (c.fromEl.isEmpty() || els.contains(c.fromEl))
+                 && (c.toEl.isEmpty() || els.contains(c.toEl)) && (!c.fromEl.isEmpty() || !c.toEl.isEmpty()))
+            part.cables << c;   // trait vers un point libre, suivi par sa sélection
     for (const auto &u : selectedNotes())
         part.notes << m_doc.notes[m_doc.indexOfNote(u)];
     return part.toJson();
@@ -963,6 +1097,8 @@ void Scene::insertJson(const QJsonObject &o, const QPointF &offset)
         c.uid = newUid();
         c.fromEl = remap.value(c.fromEl);
         c.toEl = remap.value(c.toEl);
+        c.freeA += offset;
+        c.freeB += offset;
         m_doc.cables << c;
         fresh << c.uid;
     }
@@ -1261,6 +1397,172 @@ void Scene::endConnect(const QPointF &scenePos)
 }
 
 // ---------------------------------------------------------------------------
+// Traits de couleur
+// ---------------------------------------------------------------------------
+
+QVector<QColor> Scene::linePalette()
+{
+    return {QColor(0x3B, 0x82, 0xF6), QColor(0xEF, 0x44, 0x44), QColor(0x22, 0xC5, 0x5E), QColor(0xF5, 0x9E, 0x0B),
+            QColor(0xA8, 0x55, 0xF7), QColor(0xEC, 0x48, 0x99), QColor(0x06, 0xB6, 0xD4), QColor(0xFA, 0xCC, 0x15),
+            QColor(0xF9, 0x73, 0x16), QColor(0x94, 0xA3, 0xB8), QColor(0xFF, 0xFF, 0xFF), QColor(0x11, 0x18, 0x27)};
+}
+
+void Scene::setLineTool(bool on)
+{
+    if (m_lineTool == on)
+        return;
+    m_lineTool = on;
+    for (auto *it : std::as_const(m_elements))
+        it->setFlag(QGraphicsItem::ItemIsMovable, !on);
+    for (auto *it : std::as_const(m_notes))
+        it->setFlag(QGraphicsItem::ItemIsMovable, !on);
+    if (on)
+        emit message(tr("Glissez d'un appareil à un autre (ou vers un point libre) pour tracer un câble. Échap pour "
+                        "terminer."));
+    update();
+    emit lineToolChanged(on);
+}
+
+QString Scene::elementAt(const QPointF &scenePos) const
+{
+    for (auto *it : items(scenePos)) {
+        if (auto *ei = dynamic_cast<ElementItem *>(it))
+            if (ei->shape().contains(ei->mapFromScene(scenePos)))
+                return ei->uid();
+    }
+    return {};
+}
+
+void Scene::setDetailedView(bool on)
+{
+    m_doc.setDetailedView(on);
+    m_doc.pruneCables();
+    refreshAll();
+    commit();
+}
+
+void Scene::beginLine(const QString &el, const QPointF &scenePos)
+{
+    m_lining = true;
+    m_lineFrom = el;
+    QPointF p = scenePos;
+    if (el.isEmpty() && snapEnabled())
+        p = QPointF(geom::snap(p.x()), geom::snap(p.y()));
+    m_lineStart = p;
+    m_lineTarget.clear();
+    if (!m_ghost) {
+        m_ghost = new QGraphicsPathItem;
+        m_ghost->setZValue(kZGhost);
+        addItem(m_ghost);
+    }
+    m_ghost->setPen(QPen(m_lineColor, m_lineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    for (auto *it : std::as_const(m_elements))
+        it->update();
+    updateLine(scenePos);
+}
+
+void Scene::updateLine(const QPointF &scenePos)
+{
+    if (!m_lining || !m_ghost)
+        return;
+    QString target = elementAt(scenePos);
+    if (target == m_lineFrom)
+        target.clear();
+    if (target != m_lineTarget) {
+        const QString old = m_lineTarget;
+        m_lineTarget = target;
+        for (const QString &u : {old, target})
+            if (auto *it = m_elements.value(u))
+                it->update();
+    }
+    Cable probe;
+    probe.fromEl = m_lineFrom;
+    probe.toEl = target;
+    probe.freeA = m_lineStart;
+    probe.freeB = target.isEmpty() && snapEnabled() ? QPointF(geom::snap(scenePos.x()), geom::snap(scenePos.y()))
+                                                    : scenePos;
+    QPointF a, b;
+    int da = 1, db = -1;
+    if (!geom::cableEnds(m_doc, probe, &a, &da, &b, &db))
+        return;
+    const CableStyle style = (!m_lineFrom.isEmpty() && !target.isEmpty()) ? CableStyle::Orthogonal : CableStyle::Straight;
+    m_ghost->setPath(geom::cablePath(a, da, b, db, 0, style));
+}
+
+void Scene::endLine(const QPointF &scenePos)
+{
+    if (!m_lining)
+        return;
+    m_lining = false;
+    if (m_ghost) {
+        removeItem(m_ghost);
+        delete m_ghost;
+        m_ghost = nullptr;
+    }
+    QString target = elementAt(scenePos);
+    if (target == m_lineFrom)
+        target.clear();
+    const QString from = m_lineFrom;
+    m_lineFrom.clear();
+    m_lineTarget.clear();
+    for (auto *it : std::as_const(m_elements))
+        it->update();
+    QPointF end = scenePos;
+    if (target.isEmpty() && snapEnabled())
+        end = QPointF(geom::snap(end.x()), geom::snap(end.y()));
+    // Simple clic sur un appareil sans glisser : pas de trait.
+    if (target.isEmpty() && QLineF(m_lineStart, end).length() < 12)
+        return;
+    const QString uid = m_doc.addLine(from, m_lineStart, target, end, m_lineColor, m_lineWidth);
+    if (uid.isEmpty())
+        return;
+    auto *it = new CableItem(this, uid);
+    addItem(it);
+    m_cables.insert(uid, it);
+    commit();
+    selectUids({uid});
+}
+
+void Scene::mousePressEvent(QGraphicsSceneMouseEvent *event)
+{
+    if (m_lineTool && event->button() == Qt::LeftButton) {
+        // Sur l'extrémité libre d'un trait sélectionné : laisse le trait la déplacer.
+        for (auto *it : items(event->scenePos()))
+            if (auto *ci = dynamic_cast<CableItem *>(it))
+                if (ci->isSelected() && ci->shape().contains(event->scenePos())) {
+                    const Cable *c = m_doc.cable(ci->uid());
+                    if (c && c->isSimple() && (c->fromEl.isEmpty() || c->toEl.isEmpty()))
+                        return QGraphicsScene::mousePressEvent(event);
+                }
+        clearSelection();
+        beginLine(elementAt(event->scenePos()), event->scenePos());
+        event->accept();
+        return;
+    }
+    QGraphicsScene::mousePressEvent(event);
+}
+
+void Scene::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
+{
+    if (m_lineTool && m_lining && !mouseGrabberItem()) {
+        updateLine(event->scenePos());
+        event->accept();
+        return;
+    }
+    QGraphicsScene::mouseMoveEvent(event);
+}
+
+void Scene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
+{
+    if (m_lineTool && m_lining && !mouseGrabberItem()) {
+        endLine(event->scenePos());
+        event->accept();
+        return;
+    }
+    QGraphicsScene::mouseReleaseEvent(event);
+}
+
+// ---------------------------------------------------------------------------
 // Fond et clavier
 // ---------------------------------------------------------------------------
 
@@ -1295,6 +1597,12 @@ void Scene::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Backspace:
         deleteSelection();
         return;
+    case Qt::Key_Escape:
+        if (m_lineTool) {
+            setLineTool(false);
+            return;
+        }
+        break;
     case Qt::Key_Left: nudgeSelection({-step, 0}); return;
     case Qt::Key_Right: nudgeSelection({step, 0}); return;
     case Qt::Key_Up: nudgeSelection({0, -step}); return;

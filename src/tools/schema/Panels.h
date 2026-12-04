@@ -62,6 +62,7 @@ private:
     void buildDocument(QVBoxLayout *l);
     void buildElement(QVBoxLayout *l, const QString &uid);
     void buildCable(QVBoxLayout *l, const QString &uid);
+    void buildLine(QVBoxLayout *l, const QString &uid);
     void buildNote(QVBoxLayout *l, const QString &uid);
     void buildMulti(QVBoxLayout *l, int count);
 

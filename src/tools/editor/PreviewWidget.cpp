@@ -125,6 +125,23 @@ void PreviewWidget::paintEvent(QPaintEvent *)
         if (m_guideY)
             p.drawLine(QPointF(img.left(), img.center().y()), QPointF(img.right(), img.center().y()));
     }
+    if (m_pick) {
+        const QString hint = tr("Cliquez sur le point à viser");
+        QFont f = font();
+        f.setBold(true);
+        p.setFont(f);
+        const double w = p.fontMetrics().horizontalAdvance(hint) + 24;
+        const QRectF b(img.center().x() - w / 2, img.bottom() - 40, w, 28);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(theme::accent, 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(img.adjusted(1, 1, -1, -1));
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 190));
+        p.drawRoundedRect(b, 8, 8);
+        p.setPen(Qt::white);
+        p.drawText(b, Qt::AlignCenter, hint);
+    }
     if (!m_badge.isEmpty()) {
         QFont f = font();
         f.setBold(true);
@@ -139,10 +156,28 @@ void PreviewWidget::paintEvent(QPaintEvent *)
     }
 }
 
+void PreviewWidget::setPickMode(bool on)
+{
+    m_pick = on;
+    if (on)
+        setCursor(Qt::CrossCursor);
+    else
+        unsetCursor();
+    update();
+}
+
 void PreviewWidget::mousePressEvent(QMouseEvent *e)
 {
     if (e->button() != Qt::LeftButton)
         return;
+    if (m_pick) {
+        const QRectF img = imageRect();
+        if (img.contains(e->position())) {
+            emit pointPicked(QPointF((e->position().x() - img.left()) / img.width(),
+                                     (e->position().y() - img.top()) / img.height()));
+        }
+        return;
+    }
     const QString id = textAt(e->position());
     if (id.isEmpty())
         return;
@@ -157,6 +192,8 @@ void PreviewWidget::mousePressEvent(QMouseEvent *e)
 
 void PreviewWidget::mouseMoveEvent(QMouseEvent *e)
 {
+    if (m_pick)
+        return;
     if (m_dragId.isEmpty()) {
         if (textAt(e->position()).isEmpty())
             unsetCursor();

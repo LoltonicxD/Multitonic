@@ -42,6 +42,7 @@ private:
     void documentChanged();
     void updateMode();
     void updateStatus();
+    void updateLineColorButton();
     void showMessage(const QString &text);
     void scheduleAutosave();
     void autosave();
@@ -59,6 +60,9 @@ private:
     QPushButton *m_redo;
     QPushButton *m_numberButton;
     QPushButton *m_addressButton;
+    QPushButton *m_lineButton;
+    QPushButton *m_lineColorButton;
+    QPushButton *m_detailedButton;
     QTimer *m_autosave;
     QTimer *m_messageTimer;
     QString m_path;

@@ -38,6 +38,9 @@ struct Element
     // Structures
     double lengthM = 0;
     double depthM = 0;
+    // Régie : appareil montré en photo / illustration (par défaut) ou en boîtier détaillé avec ses ports.
+    bool detailed = false;
+    QByteArray photo;           // photo personnalisée (JPEG ou PNG), enregistrée dans le fichier
 
     const Template *tmpl() const { return Library::find(templateId); }
     QVector<Port> ports() const;
@@ -46,11 +49,19 @@ struct Element
 
 enum class CableStyle { Orthogonal, Curved, Straight };
 
+// Câble : soit entre deux ports (vue détaillée), soit simple trait de couleur entre deux appareils
+// (ports vides) ou vers un point libre du schéma (appareil vide).
 struct Cable
 {
     QString uid;
     QString fromEl, fromPort;   // côté sortie (ou premier port d'une liaison bidirectionnelle)
     QString toEl, toPort;
+    QPointF freeA, freeB;       // extrémités libres (quand fromEl / toEl sont vides)
+    double width = 3;           // épaisseur du trait (traits libres)
+    int dash = 0;               // 0 plein, 1 tirets, 2 pointillés (traits libres)
+
+    // Trait libre, sans ports (la couleur est celle choisie par l'utilisateur).
+    bool isSimple() const { return fromPort.isEmpty() || toPort.isEmpty(); }
     QString label;
     CableStyle style = CableStyle::Orthogonal;
     double bend = 0;            // décalage du tronçon central, réglable à la souris
@@ -77,6 +88,7 @@ struct LegendRow
     QString label;
     int count = 0;
     int power = 0;            // watts cumulés
+    QColor color;             // trait libre : couleur du trait (invalide pour un signal)
 };
 
 class Document
@@ -88,6 +100,8 @@ public:
     QString author;
     QString date;
     QString revision = QStringLiteral("A");
+    // Vue des nouveaux appareils de régie : détaillée (ports) ou photos (par défaut).
+    bool detailedView = false;
 
     QVector<Element> elements;
     QVector<Cable> cables;
@@ -121,6 +135,11 @@ public:
     QString connect(const QString &elA, const QString &portA, const QString &elB, const QString &portB,
                     QString *why = nullptr);
     bool portUsed(const QString &el, const QString &port, const QString &ignoreCable = {}) const;
+    // Trace un trait de couleur entre deux appareils (ou points libres si l'appareil est vide).
+    QString addLine(const QString &elA, const QPointF &a, const QString &elB, const QPointF &b, const QColor &color,
+                    double width = 3);
+    // Passe tous les appareils en vue détaillée (ports) ou en photos.
+    void setDetailedView(bool on);
     // Retire les câbles dont un port n'existe plus (après réduction du nombre de ports).
     int pruneCables();
     // Signal transporté par un câble.
@@ -155,7 +174,17 @@ constexpr double kPad = 10;      // marge sous le dernier port
 constexpr double kStub = 22;     // longueur du départ droit d'un câble
 constexpr double kGrid = 10;     // pas de la grille magnétique
 
+constexpr double kPictureW = 176; // appareil en photo / illustration
+constexpr double kPictureH = 150;
+constexpr double kPictureImageH = 104;
+
 QSizeF deviceSize(const Element &e);
+// Point d'attache d'un trait libre sur un appareil, du côté de « toward » ; *dir = ±1.
+QPointF lineAnchor(const Element &e, const QPointF &toward, int *dir);
+// Centre d'un élément (appareil ou symbole) en coordonnées de scène.
+QPointF elementCenter(const Element &e);
+// Extrémités et chemin d'un câble quelconque (ports ou trait libre). Faux si une extrémité manque.
+bool cableEnds(const Document &d, const Cable &c, QPointF *a, int *da, QPointF *b, int *db);
 // Position d'un port dans le repère de l'appareil.
 QPointF portLocalPos(const Element &e, const Port &p);
 QPointF portScenePos(const Element &e, const Port &p);

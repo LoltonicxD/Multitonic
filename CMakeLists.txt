@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.8.0
+    VERSION 0.9.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -58,9 +58,14 @@ add_library(multitonic_core STATIC
     src/tools/editor/PreviewEngine.cpp
     src/tools/editor/PreviewWidget.cpp
     src/tools/editor/RenderGraph.cpp
+    src/tools/editor/SpeechRecognizer.cpp
+    src/tools/editor/SubtitlePanel.cpp
+    src/tools/editor/Subtitles.cpp
     src/tools/editor/TextRenderer.cpp
     src/tools/editor/TimelineWidget.cpp
     src/tools/editor/Transitions.cpp
+    src/tools/editor/ZoomMotion.cpp
+    src/tools/editor/ZoomPanel.cpp
     src/tools/editor/VisualGalleries.cpp
     resources/resources.qrc
     resources/editor_fonts.qrc
@@ -84,6 +89,9 @@ if(TARGET Qt6::Multimedia)
 else()
     message(STATUS "Qt Multimedia absent : l'aperçu du montage sera muet")
 endif()
+
+# Sous-titres automatiques (reconnaissance vocale hors ligne).
+include(src/tools/editor/speech.cmake)
 
 
 # ---------------------------------------------------------------------------

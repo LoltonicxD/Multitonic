@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QObject>
+#include <QRegularExpression>
 #include <QUuid>
 
 #include <algorithm>
@@ -180,6 +181,12 @@ QJsonObject VideoClip::toJson() const
             fx.append(e.toJson());
         o.insert("effects", fx);
     }
+    if (!zoomKeys.isEmpty()) {
+        QJsonArray keys;
+        for (const ZoomKey &k : zoomKeys)
+            keys.append(k.toJson());
+        o.insert("zoomKeys", keys);
+    }
     if (!transition.isEmpty()) {
         o.insert("transition", transition);
         o.insert("transitionDuration", transitionDuration);
@@ -205,6 +212,8 @@ VideoClip VideoClip::fromJson(const QJsonObject &o)
     c.color = ColorGrade::fromJson(o.value("color").toObject());
     for (const QJsonValue &v : o.value("effects").toArray())
         c.effects.append(ClipEffect::fromJson(v.toObject()));
+    for (const QJsonValue &v : o.value("zoomKeys").toArray())
+        c.zoomKeys.append(ZoomKey::fromJson(v.toObject()));
     c.transition = o.value("transition").toString();
     c.transitionDuration = o.value("transitionDuration").toDouble(0.5);
     return c;
@@ -367,6 +376,8 @@ double EditProject::duration() const
         d = std::max(d, t.end());
     for (const AudioClip &a : audio)
         d = std::max(d, a.end());
+    for (const TextClip &t : subtitles)
+        d = std::max(d, t.end());
     return d;
 }
 
@@ -461,6 +472,81 @@ QString EditProject::splitText(const QString &id, double t)
     return b.id;
 }
 
+QString EditProject::splitSubtitle(const QString &id, double t)
+{
+    const int i = indexOfSubtitle(id);
+    if (i < 0)
+        return {};
+    TextClip &a = subtitles[i];
+    if (t - a.start < kMinClip || a.end() - t < kMinClip)
+        return {};
+    TextClip b = a;
+    b.id = newId();
+    b.start = t;
+    b.duration = a.end() - t;
+    a.duration = t - a.start;
+    // Le texte est partagé au plus près de la coupe, à une frontière de mot.
+    const QStringList words = a.text.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (words.size() >= 2) {
+        const double ratio = (t - a.start) / (a.duration + b.duration);
+        const int cut = std::clamp(int(std::lround(words.size() * ratio)), 1, int(words.size()) - 1);
+        a.text = words.mid(0, cut).join(' ');
+        b.text = words.mid(cut).join(' ');
+    }
+    subtitles.insert(i + 1, b);
+    return b.id;
+}
+
+int EditProject::indexOfSubtitle(const QString &id) const
+{
+    for (int i = 0; i < subtitles.size(); ++i)
+        if (subtitles.at(i).id == id)
+            return i;
+    return -1;
+}
+
+TextClip EditProject::defaultSubtitleStyle()
+{
+    TextClip s;
+    s.size = 5.5;
+    s.bold = true;
+    s.color = Qt::white;
+    s.outline = 9;
+    s.outlineColor = Qt::black;
+    s.shadow = true;
+    s.shadowColor = QColor(0, 0, 0, 140);
+    s.shadowDistance = 5;
+    s.position = QPointF(0.5, 0.86);
+    s.animationIn = TextAnimation::None;
+    s.animationOut = TextAnimation::None;
+    s.animationDuration = 0.15;
+    return s;
+}
+
+TextClip EditProject::styledSubtitle(int i) const
+{
+    const TextClip &cue = subtitles.at(i);
+    TextClip t = subtitleStyle;
+    t.id = cue.id;
+    t.text = cue.text;
+    t.start = cue.start;
+    t.duration = cue.duration;
+    t.loop = TextLoop::None;
+    return t;
+}
+
+void EditProject::tidySubtitles()
+{
+    std::stable_sort(subtitles.begin(), subtitles.end(),
+                     [](const TextClip &a, const TextClip &b) { return a.start < b.start; });
+    for (int i = 0; i + 1 < subtitles.size(); ++i) {
+        TextClip &a = subtitles[i];
+        const TextClip &b = subtitles.at(i + 1);
+        if (a.end() > b.start)
+            a.duration = std::max(kMinClip, b.start - a.start);
+    }
+}
+
 QString EditProject::splitAudio(const QString &id, double t)
 {
     const int i = indexOfAudio(id);
@@ -496,6 +582,10 @@ QVector<double> EditProject::snapPoints() const
         pts.append(a.start);
         pts.append(a.end());
     }
+    for (const TextClip &t : subtitles) {
+        pts.append(t.start);
+        pts.append(t.end());
+    }
     std::sort(pts.begin(), pts.end());
     pts.erase(std::unique(pts.begin(), pts.end(), [](double a, double b) { return std::abs(a - b) < 1e-6; }),
               pts.end());
@@ -526,6 +616,7 @@ void EditProject::sanitize()
                         c.effects.end());
         for (ClipEffect &e : c.effects)
             e.amount = std::clamp(std::isfinite(e.amount) ? e.amount : 50.0, 0.0, 100.0);
+        zoom::normalize(c.zoomKeys);
         if (c.kind == MediaKind::Image) {
             c.in = 0;
             c.out = std::clamp(c.out, kMinClip, 3600.0);
@@ -536,7 +627,7 @@ void EditProject::sanitize()
             c.out = std::clamp(c.out, c.in + kMinClip, maxOut);
         }
     }
-    for (TextClip &t : texts) {
+    auto sanitizeText = [](TextClip &t) {
         if (t.id.isEmpty())
             t.id = newId();
         t.start = std::max(0.0, t.start);
@@ -549,7 +640,15 @@ void EditProject::sanitize()
         t.glowSize = std::clamp(t.glowSize, 0.0, 100.0);
         t.animationDuration = std::clamp(t.animationDuration, 0.1, 5.0);
         t.position = QPointF(std::clamp(t.position.x(), 0.0, 1.0), std::clamp(t.position.y(), 0.0, 1.0));
-    }
+    };
+    for (TextClip &t : texts)
+        sanitizeText(t);
+    for (TextClip &t : subtitles)
+        sanitizeText(t);
+    sanitizeText(subtitleStyle);
+    subtitleStyle.start = 0;
+    subtitleStyle.duration = 3;
+    tidySubtitles();
     for (AudioClip &a : audio) {
         if (a.id.isEmpty())
             a.id = newId();
@@ -572,8 +671,19 @@ QJsonObject EditProject::toJson() const
         t.append(c.toJson());
     for (const AudioClip &c : audio)
         a.append(c.toJson());
-    return {{"format", "multitonic-edit"}, {"version", 1}, {"aspect", aspect}, {"fps", fps},
-            {"video", v},                  {"texts", t},   {"audio", a}};
+    QJsonObject o{{"format", "multitonic-edit"}, {"version", 1}, {"aspect", aspect}, {"fps", fps},
+                  {"video", v},                  {"texts", t},   {"audio", a}};
+    if (!subtitles.isEmpty()) {
+        QJsonArray subs;
+        for (const TextClip &c : subtitles)
+            subs.append(QJsonObject{{"id", c.id}, {"text", c.text}, {"start", c.start}, {"duration", c.duration}});
+        o.insert("subtitles", subs);
+    }
+    QJsonObject style = subtitleStyle.toJson();
+    for (const char *k : {"id", "text", "start", "duration"})
+        style.remove(QLatin1String(k));
+    o.insert("subtitleStyle", style);
+    return o;
 }
 
 EditProject EditProject::fromJson(const QJsonObject &o, QString *error)
@@ -592,6 +702,17 @@ EditProject EditProject::fromJson(const QJsonObject &o, QString *error)
         p.texts.append(TextClip::fromJson(v.toObject()));
     for (const QJsonValue &v : o.value("audio").toArray())
         p.audio.append(AudioClip::fromJson(v.toObject()));
+    for (const QJsonValue &v : o.value("subtitles").toArray()) {
+        const QJsonObject c = v.toObject();
+        TextClip t;
+        t.id = c.value("id").toString();
+        t.text = c.value("text").toString();
+        t.start = c.value("start").toDouble();
+        t.duration = c.value("duration").toDouble(2);
+        p.subtitles.append(t);
+    }
+    if (o.contains("subtitleStyle"))
+        p.subtitleStyle = TextClip::fromJson(o.value("subtitleStyle").toObject());
     p.sanitize();
     return p;
 }
