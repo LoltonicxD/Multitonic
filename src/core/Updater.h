@@ -32,6 +32,13 @@ public:
     static int compareVersions(const QString &a, const QString &b);
     // Analyse la réponse JSON de l'API GitHub « releases/latest ».
     static Release parseRelease(const QByteArray &json);
+    // Release déduite de l'adresse vers laquelle redirige « github.com/<dépôt>/releases/latest »
+    // (…/releases/tag/v0.9.1). Sert quand l'API GitHub refuse de répondre (limite de requêtes,
+    // réseau filtré) ; version vide s'il n'y a pas encore de release.
+    static Release releaseFromLatestUrl(const QString &url);
+    // Message lisible pour une réponse en erreur (code HTTP, limite de l'API…).
+    static QString describeError(int httpStatus, const QString &errorString, const QByteArray &rateRemaining = {},
+                                 const QByteArray &rateReset = {});
 
     bool autoCheck() const;
     void setAutoCheck(bool on);
@@ -55,6 +62,9 @@ signals:
 private:
     explicit Updater(QObject *parent = nullptr);
     QNetworkAccessManager *network();
+    // Repli sans l'API : suit la redirection publique de la dernière release.
+    void checkViaWebsite(bool silent, const QString &apiError);
+    void finishCheck(const Release &r, bool silent);
 
     QNetworkAccessManager *m_network = nullptr;
     QPointer<QNetworkReply> m_download;
