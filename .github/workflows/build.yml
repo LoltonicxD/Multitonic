@@ -19,7 +19,7 @@ jobs:
       - name: Dépendances
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-svg-dev qt6-multimedia-dev libgl-dev ninja-build ffmpeg
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-svg-dev qt6-multimedia-dev qt6-image-formats-plugins libgl-dev ninja-build ffmpeg
       - name: Configuration
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compilation
@@ -38,7 +38,7 @@ jobs:
         with:
           version: '6.8.3'
           arch: 'win64_msvc2022_64'
-          modules: 'qtmultimedia'
+          modules: 'qtmultimedia qtimageformats'
           cache: true
 
       - name: Environnement MSVC
@@ -52,7 +52,7 @@ jobs:
       - name: Tests
         run: ctest --test-dir build --output-on-failure
 
-      - name: Assemblage (Qt + FFmpeg)
+      - name: Assemblage (Qt + FFmpeg + ONNX Runtime)
         shell: pwsh
         run: |
           $dist = "dist/Multitonic"
@@ -65,6 +65,11 @@ jobs:
           $bin = Get-ChildItem ffmpeg-dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           Copy-Item $bin.FullName, (Join-Path $bin.DirectoryName "ffprobe.exe") $dist/
           Copy-Item (Get-ChildItem ffmpeg-dl -Recurse -Filter LICENSE.txt | Select-Object -First 1).FullName "$dist/FFMPEG-LICENSE.txt"
+          # ONNX Runtime (détourage hors ligne) : DLL CPU du paquet NuGet officiel, version figée.
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.20.1/microsoft.ml.onnxruntime.1.20.1.nupkg" -OutFile ort.zip
+          Expand-Archive ort.zip -DestinationPath ort-dl
+          Copy-Item ort-dl/runtimes/win-x64/native/onnxruntime.dll, ort-dl/runtimes/win-x64/native/onnxruntime_providers_shared.dll $dist/
+          Copy-Item ort-dl/LICENSE "$dist/ONNXRUNTIME-LICENSE.txt"
           Compress-Archive -Path "$dist/*" -DestinationPath dist/Multitonic-portable.zip
 
       - name: Installeur (Inno Setup)
