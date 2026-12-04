@@ -272,7 +272,7 @@ QWidget *EditorPage::buildMediaPanel()
     v->setSpacing(8);
     auto *head = new QHBoxLayout;
     head->addWidget(ui::label(tr("Médias"), "SectionTitle"), 1);
-    auto *library = ui::iconButton(QStringLiteral("film"), tr("Ajouter depuis le dépôt de vidéos"));
+    auto *library = ui::iconButton(QStringLiteral("film"), tr("Ajouter depuis le dépôt de médias"));
     auto *import = ui::iconButton(QStringLiteral("plus"), tr("Importer des vidéos, images ou sons"));
     head->addWidget(library);
     head->addWidget(import);
@@ -1042,7 +1042,7 @@ void EditorPage::importFromLibrary()
         videos = QJsonDocument::fromJson(f.readAll()).object().value("videos").toArray();
 
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("Ajouter depuis le dépôt de vidéos"));
+    dlg.setWindowTitle(tr("Ajouter depuis le dépôt de médias"));
     dlg.resize(640, 480);
     auto *v = new QVBoxLayout(&dlg);
     v->addWidget(ui::label(tr("Choisissez les vidéos à monter (Ctrl ou Maj pour en sélectionner plusieurs)."), "Muted"));
@@ -1075,7 +1075,7 @@ void EditorPage::importFromLibrary()
     }
     if (list->count() == 0) {
         QMessageBox::information(this, tr("Dépôt vide"),
-                                 tr("Le dépôt de vidéos est vide. Ajoutez-y des vidéos depuis l'outil « Dépôt de vidéos »."));
+                                 tr("Le dépôt de médias est vide. Ajoutez-y des vidéos depuis l'outil « Dépôt de médias »."));
         return;
     }
     v->addWidget(list, 1);

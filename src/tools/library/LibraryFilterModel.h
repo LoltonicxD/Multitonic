@@ -8,7 +8,7 @@ class LibraryFilterModel : public QSortFilterProxyModel
 {
     Q_OBJECT
 public:
-    enum class Scope { All, Favorites, Missing };
+    enum class Scope { All, Favorites, Missing, Videos, Images, Audio, Published };
     enum class SortMode { Newest, Oldest, Title, Duration, Size };
 
     explicit LibraryFilterModel(QObject *parent = nullptr);

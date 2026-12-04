@@ -10,18 +10,27 @@ Rangez, convertissez et montez vos vidéos au même endroit.</p>
 
 ## Outils
 
-### 🎞️ Dépôt de vidéos
-Une bibliothèque pour toutes vos vidéos.
+### 🎞️ Dépôt de médias
+Une bibliothèque persistante pour vos **vidéos, images et sons**.
 
 - Import par fichiers, par dossier entier (récursif) ou par **glisser-déposer**.
-- Option pour **copier** les vidéos dans le dossier du dépôt, ou simplement les référencer là où elles sont.
+- **Dossier du dépôt** choisi par l'utilisateur (bandeau en haut de la page ou Paramètres) : les médias importés y
+  sont **copiés** (rangés dans `Vidéos`, `Images`, `Audio`) et réapparaissent à chaque démarrage. Option pour
+  simplement les référencer là où ils sont.
+- Le dossier est **surveillé** : tout fichier qu'on y dépose (Explorateur, autre logiciel) apparaît tout seul ;
+  bouton « Actualiser » pour relire le dossier.
+- Fichiers déplacés ou supprimés signalés, **« Retrouver les fichiers introuvables… »** (recherche par nom dans un
+  dossier), « Localiser le fichier… », « Retirer les fichiers introuvables ».
+- **Publier sur YouTube** : titre, description, mots-clés, catégorie, visibilité (privée, non répertoriée,
+  publique), publication programmée, « conçue pour les enfants », miniature ; envoi avec reprise automatique
+  après une coupure, lien de la vidéo gardé dans la fiche (voir [Publication YouTube](#publication-youtube)).
 - **Miniatures** générées automatiquement, durée affichée sur chaque carte, taille des cartes réglable.
 - Fiche détaillée : résolution, **balayage (entrelacé / progressif)**, cadence, codecs, débit, taille…
 - Titre modifiable, **étiquettes**, **favoris**, recherche instantanée (titre, étiquette, codec, « 1080i »…), tris.
-- Détection des fichiers déplacés ou supprimés.
-- « Convertir » envoie directement la sélection au convertisseur.
+- « Convertir » envoie directement la sélection au convertisseur ; une image s'envoie à Fill et Key ou au
+  redimensionneur.
 
-![Dépôt de vidéos](docs/screenshots/depot-videos.png)
+![Dépôt de médias](docs/screenshots/depot-videos.png)
 
 ### 🔁 Convertisseur de médias
 Conversion par lots, avec suivi de progression, vitesse et temps restant.
@@ -320,14 +329,53 @@ Un éditeur de schémas pour préparer une captation ou un spectacle : **synopti
   (titres, styles, listes, tableaux, images, liens, sauts de page, format et marges de page).
 - Le mode *Automatique* choisit le meilleur moteur disponible pour chaque fichier.
 
+### 🟧 Fill et Key
+Pour la régie vidéo (mélangeur, serveur de titrage) : transforme une image transparente (PNG, TGA, TIFF, WebP)
+en deux images.
+
+- **Fill** : les couleurs, sans transparence, **prémultiplié** (sur noir, le plus courant) ou **non prémultiplié**.
+- **Key** : la transparence en niveaux de gris (blanc = opaque), avec niveaux noir/blanc et inversion.
+- **Cadre** : taille d'origine, 1920 × 1080, 1280 × 720, 3840 × 2160 ou 720 × 576, image centrée.
+- Image Fill | Key **côte à côte** en option ; export PNG, **TGA**, TIFF, BMP ou JPEG ; **par lots**, avec aperçu.
+- Sens inverse : **Fill + Key → image transparente** (le key est retrouvé par le nom : `titre_fill` ↔ `titre_key`,
+  `logo` ↔ `logo_alpha`…).
+
+### 📐 Redimensionneur d'images
+- **Par lots** : pourcentage, largeur × hauteur, largeur ou hauteur fixe, plus grand côté.
+- **Préréglages** : HD, Full HD, QHD, 4K, Instagram, Story / Reels / TikTok, miniature YouTube, Facebook, X, web, e-mail.
+- Ratio : ajuster, **remplir et recadrer**, étirer, ou **bandes** de couleur (ou transparentes).
+- Rééchantillonnage rapide, bilinéaire ou **Lanczos 3** (le plus net) ; option « ne jamais agrandir ».
+- Sortie **JPEG, PNG, WebP**, TIFF, BMP ou format d'origine, qualité réglable, nom de fichier modèle
+  (`{nom}_{l}x{h}`), dossier de sortie au choix. Les originaux ne sont jamais modifiés.
+
 ### ⚙️ Paramètres
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
 - **Mises à jour** : bouton « Rechercher une mise à jour ». Sous Windows, « Mettre à jour » télécharge le nouvel
   installeur, l'installe et relance Multitonic. Vérification automatique au démarrage (désactivable).
-- **FFmpeg** et dossier du dépôt.
+- **FFmpeg**, dossier du dépôt de médias et compte **YouTube**.
 
 ![Thème clair](docs/screenshots/theme-clair.png)
+
+## Publication YouTube
+
+Multitonic n'embarque aucun identifiant Google : chacun utilise son propre projet Google Cloud (gratuit).
+
+1. Sur [console.cloud.google.com](https://console.cloud.google.com/), créez un projet.
+2. *API et services → Bibliothèque* : activez **YouTube Data API v3**.
+3. *Écran de consentement OAuth* : type **Externe**, puis ajoutez votre adresse Google dans **Utilisateurs test**.
+4. *Identifiants → Créer des identifiants → ID client OAuth*, type **Application de bureau**.
+5. Dans Multitonic (*Paramètres → Publication YouTube* ou la fenêtre « Publier »), collez l'**ID client** et le
+   **secret client**, puis « Se connecter à YouTube » : le navigateur s'ouvre, vous autorisez, c'est fini.
+
+La connexion utilise OAuth 2.0 avec redirection locale (`http://127.0.0.1:<port>`) et PKCE ; le jeton de
+renouvellement est gardé dans les réglages de l'utilisateur. Limites côté Google à connaître :
+
+- Tant que le projet n'a pas passé l'**audit** de l'API YouTube, les vidéos envoyées par l'API restent **privées**
+  (on peut les rendre publiques ensuite dans YouTube Studio).
+- En mode « test », l'autorisation expire au bout de **7 jours** : il suffit de se reconnecter.
+- Le quota quotidien gratuit de l'API limite le nombre d'envois par jour (voir le calculateur de quota de Google).
+- Les miniatures personnalisées demandent une chaîne validée par téléphone.
 
 ## Installation (Windows)
 
@@ -375,7 +423,7 @@ src/
 ├── app/                     fenêtre principale, accueil, paramètres
 ├── core/                    socle commun : thème, icônes, FFmpeg, mises à jour, registre d'outils
 └── tools/
-    ├── library/             dépôt de vidéos (modèle, filtres, cartes, page)
+    ├── library/             dépôt de médias (modèle, dossier surveillé, filtres, cartes, page, YouTube)
     ├── converter/           convertisseur (réglages → arguments ffmpeg, file d'attente)
     ├── editor/              montage : projet, couleur (LUT 3D), graphe FFmpeg, aperçu, timeline, panneaux
     ├── audio/               studio audio : DSP, effets, pistes, lecture / enregistrement, vue multipiste
@@ -385,7 +433,10 @@ src/
     ├── downloader/          téléchargeur web : yt-dlp (vidéo/audio), images d'une page
     ├── audioconv/           convertisseur audio par lots
     ├── removebg/            détourage : ONNX Runtime chargé à la demande, matting, export
-    └── document/            Word vers PDF : LibreOffice, Word, moteur intégré (DOCX/ODT → PDF)
+    ├── document/            Word vers PDF : LibreOffice, Word, moteur intégré (DOCX/ODT → PDF)
+    ├── imaging/             base commune des outils d'images par lots, lecture/écriture (dont TGA)
+    ├── fillkey/             Fill et Key pour la régie vidéo
+    └── resizer/             redimensionneur d'images (Lanczos 3)
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)

@@ -664,7 +664,7 @@ void StudioPage::buildMenus()
         QDir().mkpath(m_settings.record.folder);
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_settings.record.folder));
     });
-    file->addAction(tr("Envoyer le dernier enregistrement au dépôt de vidéos"), this, [this] {
+    file->addAction(tr("Envoyer le dernier enregistrement au dépôt de médias"), this, [this] {
         if (!m_outputs->lastRecording().isEmpty())
             emit AppEvents::instance()->filesSentToTool(QStringLiteral("library"), {m_outputs->lastRecording()});
     });

@@ -1,4 +1,6 @@
 #include "app/SettingsPage.h"
+#include "tools/library/MediaVault.h"
+#include "tools/library/YouTubeDialog.h"
 
 #include "core/AppEvents.h"
 #include "core/FFmpeg.h"
@@ -39,7 +41,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     v->setContentsMargins(28, 24, 28, 24);
     v->setSpacing(14);
     v->addLayout(ui::pageHeader(QStringLiteral("settings"), theme::textMuted, tr("Paramètres"),
-                                tr("Apparence, mises à jour, FFmpeg et emplacement de votre dépôt de vidéos.")));
+                                tr("Apparence, mises à jour, FFmpeg et emplacement de votre dépôt de médias.")));
 
     v->addWidget(buildAppearance());
     v->addWidget(buildUpdates());
@@ -79,9 +81,10 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     v->addWidget(ff);
 
     // ----- Dépôt -----
-    auto *lib = new QGroupBox(tr("DÉPÔT DE VIDÉOS"));
+    auto *lib = new QGroupBox(tr("DÉPÔT DE MÉDIAS"));
     auto *lv = new QVBoxLayout(lib);
-    auto *lh = ui::label(tr("Dossier où sont copiées les vidéos lorsque l'option « Copier dans le dossier du dépôt » est active :"), "Muted");
+    auto *lh = ui::label(tr("Dossier où le dépôt enregistre vos vidéos, images et sons (rangés dans Vidéos, Images et "
+                            "Audio). Tout fichier déposé dans ce dossier apparaît automatiquement dans Multitonic :"), "Muted");
     lh->setWordWrap(true);
     lv->addWidget(lh);
     auto *vaultRow = new QHBoxLayout;
@@ -99,6 +102,16 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     dataHint->setTextInteractionFlags(Qt::TextSelectableByMouse);
     lv->addWidget(dataHint);
     v->addWidget(lib);
+
+    // ----- YouTube -----
+    auto *yt = new QGroupBox(tr("PUBLICATION YOUTUBE"));
+    auto *yv = new QVBoxLayout(yt);
+    auto *ytHint = ui::label(tr("Publiez les vidéos du dépôt directement sur votre chaîne. Multitonic utilise vos propres "
+                                "identifiants Google Cloud : rien ne transite par un serveur tiers."), "Muted");
+    ytHint->setWordWrap(true);
+    yv->addWidget(ytHint);
+    yv->addWidget(new YouTubeAccountWidget);
+    v->addWidget(yt);
 
     // ----- À propos -----
     auto *about = new QGroupBox(tr("À PROPOS"));
@@ -137,12 +150,19 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
         const QString dir = QFileDialog::getExistingDirectory(this, tr("Dossier du dépôt"), m_vaultDir->text());
         if (!dir.isEmpty()) {
             m_vaultDir->setText(QDir::toNativeSeparators(dir));
-            QSettings().setValue("library/vaultDir", QDir::fromNativeSeparators(dir));
+            vault::setDirectory(dir);
+            emit AppEvents::instance()->vaultDirectoryChanged();
         }
     });
     connect(m_vaultDir, &QLineEdit::editingFinished, this, [this] {
-        QSettings().setValue("library/vaultDir", QDir::fromNativeSeparators(m_vaultDir->text().trimmed()));
+        const QString dir = QDir::fromNativeSeparators(m_vaultDir->text().trimmed());
+        if (dir.isEmpty() || dir == vault::directory())
+            return;
+        vault::setDirectory(dir);
+        emit AppEvents::instance()->vaultDirectoryChanged();
     });
+    connect(AppEvents::instance(), &AppEvents::vaultDirectoryChanged, this,
+            [this] { m_vaultDir->setText(QDir::toNativeSeparators(vault::directory())); });
     connect(vaultOpen, &QPushButton::clicked, this, [this] {
         const QString dir = QDir::fromNativeSeparators(m_vaultDir->text());
         QDir().mkpath(dir);
@@ -344,10 +364,7 @@ void SettingsPage::applyFfmpegDirectory(const QString &dir)
 void SettingsPage::refresh()
 {
     m_ffmpegDir->setText(QDir::toNativeSeparators(ffmpeg::customDirectory()));
-    QString vault = QSettings().value("library/vaultDir").toString();
-    if (vault.isEmpty())
-        vault = QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).filePath("Multitonic");
-    m_vaultDir->setText(QDir::toNativeSeparators(vault));
+    m_vaultDir->setText(QDir::toNativeSeparators(vault::directory()));
 
     const QString exe = ffmpeg::ffmpegPath();
     if (!ffmpeg::isAvailable()) {
