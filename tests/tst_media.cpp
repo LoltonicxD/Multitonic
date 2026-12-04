@@ -592,6 +592,8 @@ void TstMedia::libraryRelinksMissing()
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.item(0).path, outside.filePath("ext.png"));
 
+    // Attendre la fin de l'analyse : sous Windows, un fichier ouvert ne peut pas être déplacé.
+    QTRY_VERIFY_WITH_TIMEOUT(model.item(0).probed && !model.isBusy(), 5000);
     // Le fichier est déplacé : signalé introuvable, puis retrouvé par son nom.
     QVERIFY(QFile::rename(outside.filePath("ext.png"), moved.filePath("ext.png")));
     QSignalSpy synced(&model, &VideoLibraryModel::vaultSynced);
@@ -612,7 +614,8 @@ void TstMedia::libraryRelinksMissing()
 
     model.setPublished(0, "abc123");
     QCOMPARE(model.item(0).youtubeId, QStringLiteral("abc123"));
-    QFile::remove(moved.filePath("ext.png"));
+    QTRY_VERIFY_WITH_TIMEOUT(!model.isBusy(), 5000);
+    QVERIFY(QFile::remove(moved.filePath("ext.png")));
     synced.clear();
     model.syncVault();
     QVERIFY(synced.wait(5000));
@@ -763,7 +766,7 @@ void TstMedia::signInLoopback()
     browser.write("GET /?code=LE-CODE&state=" + q.queryItemValue("state").toUtf8() + " HTTP/1.1\r\nHost: x\r\n\r\n");
     QTRY_VERIFY_WITH_TIMEOUT(browser.bytesAvailable() > 0 || browser.state() != QAbstractSocket::ConnectedState, 3000);
     QVERIFY(browser.readAll().contains("200 OK"));
-    QVERIFY(ok.wait(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(ok.count() > 0, 5000);
     QVERIFY(account->isSignedIn());
     QTRY_COMPARE_WITH_TIMEOUT(account->channelTitle(), QStringLiteral("Ma chaîne"), 3000);
     QCOMPARE(QSettings().value("youtube/refreshToken").toString(), QStringLiteral("RT1"));

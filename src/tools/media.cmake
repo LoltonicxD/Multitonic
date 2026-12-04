@@ -23,6 +23,8 @@ qt_add_resources(multitonic_core "media_icons"
 if(MULTITONIC_BUILD_TESTS)
     qt_add_executable(tst_media ${PROJECT_SOURCE_DIR}/tests/tst_media.cpp)
     target_link_libraries(tst_media PRIVATE multitonic_core Qt6::Test)
+    # Programme console : le détail d'un échec reste visible dans les journaux de la CI Windows.
+    set_target_properties(tst_media PROPERTIES WIN32_EXECUTABLE FALSE)
     add_test(NAME tst_media COMMAND tst_media)
     set_tests_properties(tst_media PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()
