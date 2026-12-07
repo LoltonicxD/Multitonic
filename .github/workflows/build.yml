@@ -217,6 +217,10 @@ jobs:
           "$TOOLS/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KEYPASS" \
             --out dist/Multitonic-Android.apk "$RUNNER_TEMP/aligned.apk"
           "$TOOLS/apksigner" verify --print-certs dist/Multitonic-Android.apk
+          # Contrôles : bibliothèque arm64 de l'application et OpenSSL (HTTPS) bien présents.
+          unzip -l dist/Multitonic-Android.apk | grep -E 'lib/arm64-v8a/.*\.so$' | awk '{print $1, $4}'
+          unzip -l dist/Multitonic-Android.apk | grep -q 'lib/arm64-v8a/libMultitonic_arm64-v8a.so'
+          unzip -l dist/Multitonic-Android.apk | grep -q 'libssl_3.so' || { echo "OpenSSL absent de l'APK"; exit 1; }
           rm -f "$KS"
           ls -la dist
 
