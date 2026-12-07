@@ -9,6 +9,7 @@
 #include "tools/library/YouTubeDialog.h"
 #include "tools/library/VideoCardDelegate.h"
 #include "tools/library/VideoLibraryModel.h"
+#include "tools/library/YouTube.h"
 
 #include <QAction>
 #include <QApplication>
@@ -218,6 +219,11 @@ LibraryPage::LibraryPage(QWidget *parent)
                                  "supprimé (clé USB, téléchargements…). Sinon, Multitonic référence les fichiers "
                                  "là où ils se trouvent."));
     footer->addWidget(m_copyToVault);
+    m_askYouTube = new QCheckBox(tr("Proposer la publication sur YouTube après un import"));
+    m_askYouTube->setToolTip(tr("Après chaque import de vidéos, Multitonic vous demande si vous voulez les "
+                                "mettre en ligne sur votre chaîne YouTube."));
+    footer->addSpacing(16);
+    footer->addWidget(m_askYouTube);
     footer->addStretch();
     auto *ffmpegHint = ui::label(QString(), "Muted");
     footer->addWidget(ffmpegHint);
@@ -226,6 +232,7 @@ LibraryPage::LibraryPage(QWidget *parent)
     // ----- Connexions -----
     QSettings st;
     m_copyToVault->setChecked(st.value("library/copyToVault", true).toBool());
+    m_askYouTube->setChecked(askYouTubeOnImport());
     m_zoom->setValue(st.value("library/cardWidth", 236).toInt());
     m_sort->setCurrentIndex(st.value("library/sort", 0).toInt());
     m_delegate->setCardWidth(m_zoom->value());
@@ -251,6 +258,9 @@ LibraryPage::LibraryPage(QWidget *parent)
     });
     connect(m_copyToVault, &QCheckBox::toggled, this,
             [](bool on) { QSettings().setValue("library/copyToVault", on); });
+    connect(m_askYouTube, &QCheckBox::toggled, this, [](bool on) { setAskYouTubeOnImport(on); });
+    // Différé : la question s'affiche une fois l'import entièrement terminé.
+    connect(m_model, &VideoLibraryModel::mediaImported, this, &LibraryPage::offerYouTubePublish, Qt::QueuedConnection);
     connect(m_search, &QLineEdit::textChanged, m_proxy, &LibraryFilterModel::setSearchText);
     connect(m_scope, &QComboBox::currentIndexChanged, this, [this](int i) {
         m_proxy->setScope(LibraryFilterModel::Scope(i));
@@ -778,12 +788,22 @@ void LibraryPage::showContextMenu(const QPoint &pos)
 
 void LibraryPage::publishSelected()
 {
-    const int row = currentSourceRow();
-    if (row < 0)
+    openPublishDialog(currentSourceRow());
+}
+
+void LibraryPage::openPublishDialog(int row, const std::function<void()> &closed)
+{
+    if (row < 0 || row >= m_model->rowCount()) {
+        if (closed)
+            closed();
         return;
+    }
     const VideoItem v = m_model->item(row);
-    if (v.missing || v.kind() != int(vault::Kind::Video))
+    if (v.missing || v.kind() != int(vault::Kind::Video)) {
+        if (closed)
+            closed();
         return;
+    }
     auto *dialog = new YouTubeDialog(v.path, v.title, QString(), this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     const QString id = v.id;
@@ -793,7 +813,70 @@ void LibraryPage::publishSelected()
             m_model->setPublished(r, videoId);
         emit AppEvents::instance()->statusMessage(tr("Vidéo publiée sur YouTube : https://youtu.be/%1").arg(videoId));
     });
+    if (closed)
+        connect(dialog, &QDialog::finished, this, [closed](int) { closed(); });
     dialog->open();
+}
+
+void LibraryPage::offerYouTubePublish(const QStringList &paths)
+{
+    if (!askYouTubeOnImport())
+        return;
+    QStringList videos;
+    for (const QString &p : paths)
+        if (vault::kindOf(p) == vault::Kind::Video)
+            videos << p;
+    if (videos.isEmpty())
+        return;
+    YouTubeImportPrompt prompt(videos, this);
+    const bool yes = prompt.exec() == QDialog::Accepted;
+    if (prompt.dontAskAgain()) {
+        setAskYouTubeOnImport(false);
+        m_askYouTube->setChecked(false);
+    }
+    if (!yes)
+        return;
+    const QStringList chosen = prompt.selectedVideos();
+    if (chosen.isEmpty())
+        return;
+    // Clés de l'API : demandées une seule fois, tant que le compte n'est pas connecté.
+    if (!youtube::Account::instance()->isSignedIn()) {
+        YouTubeCredentialsDialog creds(this);
+        if (creds.exec() != QDialog::Accepted) {
+            emit AppEvents::instance()->statusMessage(
+                tr("Publication YouTube annulée : vous pourrez publier plus tard depuis le dépôt."));
+            return;
+        }
+    }
+    // Si des publications sont déjà en file, les nouvelles vidéos passent à la suite.
+    const bool idle = m_publishQueue.isEmpty();
+    m_publishQueue << chosen;
+    if (idle)
+        publishNext();
+}
+
+void LibraryPage::publishNext()
+{
+    while (!m_publishQueue.isEmpty()) {
+        const QString path = m_publishQueue.first();
+        int row = -1;
+        for (int r = 0; r < m_model->rowCount(); ++r)
+            if (QFileInfo(m_model->item(r).path) == QFileInfo(path)) {
+                row = r;
+                break;
+            }
+        if (row < 0) {
+            m_publishQueue.removeFirst();
+            continue;
+        }
+        openPublishDialog(row, [this] {
+            if (!m_publishQueue.isEmpty())
+                m_publishQueue.removeFirst();
+            // Laisse la fenêtre précédente se fermer avant d'ouvrir la suivante.
+            QMetaObject::invokeMethod(this, &LibraryPage::publishNext, Qt::QueuedConnection);
+        });
+        return;
+    }
 }
 
 void LibraryPage::relinkMissing()

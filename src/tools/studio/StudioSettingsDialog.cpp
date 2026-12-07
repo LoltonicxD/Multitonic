@@ -331,8 +331,11 @@ QWidget *StudioSettingsDialog::buildStream()
 {
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
-    auto *box = new QGroupBox(tr("SERVICE DE DIFFUSION"));
+    auto *box = new QGroupBox(tr("DESTINATION PRINCIPALE"));
     auto *f = new QFormLayout(box);
+    m_primaryEnabled = new QCheckBox(tr("Diffuser sur cette destination"));
+    m_primaryEnabled->setChecked(m_s.stream.primaryEnabled);
+    f->addRow(m_primaryEnabled);
     m_service = new QComboBox;
     for (const StreamService &s : streamServices())
         m_service->addItem(s.name, s.id);
@@ -382,8 +385,59 @@ QWidget *StudioSettingsDialog::buildStream()
     connect(m_useAuth, &QCheckBox::toggled, this, authVisible);
     authVisible();
     v->addWidget(box);
-    auto *note = ui::label(tr("La clé est enregistrée localement dans les paramètres de Multitonic sur cet ordinateur. "
-                              "Elle n'apparaît jamais dans les messages d'erreur ni dans les journaux."),
+
+    // ----- Multi-diffusion -----
+    auto *multi = new QGroupBox(tr("MULTI-DIFFUSION : PLATEFORMES SUPPLÉMENTAIRES"));
+    auto *mv = new QVBoxLayout(multi);
+    auto *intro = ui::label(tr("Diffusez en même temps sur plusieurs plateformes (YouTube, Twitch, Facebook, Kick, "
+                               "serveur RTMP personnalisé…). L'image est encodée une seule fois puis envoyée à chaque "
+                               "plateforme cochée : prévoyez un débit montant d'au moins « débit vidéo + audio » × "
+                               "nombre de plateformes. Si une plateforme décroche, les autres continuent."),
+                            "Muted");
+    intro->setWordWrap(true);
+    mv->addWidget(intro);
+    m_destList = new QListWidget;
+    m_destList->setMinimumHeight(110);
+    mv->addWidget(m_destList);
+    auto *destButtons = new QHBoxLayout;
+    auto *add = ui::button(tr("Ajouter une plateforme"), QStringLiteral("plus"), true);
+    auto *edit = ui::button(tr("Modifier"));
+    auto *del = ui::button(tr("Supprimer"));
+    destButtons->addWidget(add);
+    destButtons->addWidget(edit);
+    destButtons->addWidget(del);
+    destButtons->addStretch();
+    mv->addLayout(destButtons);
+    v->addWidget(multi);
+    m_extraDests = m_s.stream.extraDestinations;
+    refreshDestinationList();
+    auto updateButtons = [this, edit, del] {
+        const bool sel = m_destList->currentRow() >= 0;
+        edit->setEnabled(sel);
+        del->setEnabled(sel);
+    };
+    connect(m_destList, &QListWidget::currentRowChanged, this, updateButtons);
+    connect(m_destList, &QListWidget::itemChanged, this, [this](QListWidgetItem *it) {
+        const int i = m_destList->row(it);
+        if (i >= 0 && i < m_extraDests.size())
+            m_extraDests[i].enabled = it->checkState() == Qt::Checked;
+    });
+    connect(m_destList, &QListWidget::itemDoubleClicked, this,
+            [this](QListWidgetItem *it) { editDestination(m_destList->row(it)); });
+    connect(add, &QPushButton::clicked, this, [this] { editDestination(-1); });
+    connect(edit, &QPushButton::clicked, this, [this] { editDestination(m_destList->currentRow()); });
+    connect(del, &QPushButton::clicked, this, [this] {
+        const int i = m_destList->currentRow();
+        if (i < 0 || i >= m_extraDests.size())
+            return;
+        m_extraDests.removeAt(i);
+        refreshDestinationList();
+    });
+    updateButtons();
+
+    auto *note = ui::label(tr("Les clés sont enregistrées localement sur cet ordinateur, chiffrées et liées à votre "
+                              "session Windows. Elles n'apparaissent jamais dans les messages d'erreur ni dans les "
+                              "journaux."),
                            "Muted");
     note->setWordWrap(true);
     v->addWidget(note);
@@ -401,6 +455,151 @@ QWidget *StudioSettingsDialog::buildStream()
             m_server->setCurrentText(m_s.stream.server);
     }
     return w;
+}
+
+void StudioSettingsDialog::refreshDestinationList()
+{
+    const QSignalBlocker block(m_destList);
+    const int current = m_destList->currentRow();
+    m_destList->clear();
+    for (const StreamDestination &d : std::as_const(m_extraDests)) {
+        const QString url = maskedDestinationUrl(d);
+        auto *it = new QListWidgetItem(QStringLiteral("%1   —   %2").arg(d.displayName(),
+                                                                          url.isEmpty() ? tr("serveur à renseigner") : url));
+        it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+        it->setCheckState(d.enabled ? Qt::Checked : Qt::Unchecked);
+        const QString problem = checkDestination(d);
+        if (!problem.isEmpty()) {
+            it->setToolTip(problem);
+            it->setForeground(theme::warning);
+        }
+        m_destList->addItem(it);
+    }
+    if (m_extraDests.isEmpty()) {
+        auto *it = new QListWidgetItem(tr("Aucune plateforme supplémentaire : « Ajouter une plateforme » pour "
+                                          "diffuser à plusieurs endroits."));
+        it->setFlags(Qt::NoItemFlags);
+        m_destList->addItem(it);
+    } else {
+        m_destList->setCurrentRow(qMin(current, int(m_extraDests.size()) - 1));
+    }
+}
+
+void StudioSettingsDialog::editDestination(int index)
+{
+    const bool isNew = index < 0 || index >= m_extraDests.size();
+    StreamDestination d = isNew ? StreamDestination() : m_extraDests.at(index);
+    if (isNew) {
+        // Propose une plateforme qui n'est pas encore utilisée.
+        QStringList used{m_service->currentData().toString()};
+        for (const StreamDestination &e : std::as_const(m_extraDests))
+            used << e.service;
+        for (const char *id : {"youtube", "twitch", "facebook", "kick", "trovo", "tiktok", "custom"})
+            if (!used.contains(QLatin1String(id))) {
+                d.service = QLatin1String(id);
+                break;
+            }
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(isNew ? tr("Ajouter une plateforme") : tr("Modifier la plateforme"));
+    dlg.setMinimumWidth(560);
+    auto *f = new QFormLayout(&dlg);
+    auto *service = new QComboBox;
+    for (const StreamService &s : streamServices())
+        service->addItem(s.name, s.id);
+    auto *name = new QLineEdit(d.name);
+    name->setPlaceholderText(tr("Facultatif (ex. « Chaîne secondaire »)"));
+    auto *server = new QComboBox;
+    server->setEditable(true);
+    auto *key = new QLineEdit(d.key);
+    key->setEchoMode(QLineEdit::Password);
+    key->setPlaceholderText(tr("Clé de flux de cette plateforme"));
+    auto *show = ui::button(tr("Afficher"));
+    show->setCheckable(true);
+    connect(show, &QPushButton::toggled, &dlg, [key, show](bool on) {
+        key->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password);
+        show->setText(on ? tr("Masquer") : tr("Afficher"));
+    });
+    auto *keyRow = new QHBoxLayout;
+    keyRow->addWidget(key, 1);
+    keyRow->addWidget(show);
+    auto *link = new QLabel;
+    link->setOpenExternalLinks(true);
+    auto *help = ui::label(QString(), "Muted");
+    help->setWordWrap(true);
+    auto *useAuth = new QCheckBox(tr("Utiliser une authentification"));
+    useAuth->setChecked(d.useAuth);
+    auto *user = new QLineEdit(d.username);
+    auto *pass = new QLineEdit(d.password);
+    pass->setEchoMode(QLineEdit::Password);
+    auto *enabled = new QCheckBox(tr("Activée (diffuser sur cette plateforme)"));
+    enabled->setChecked(d.enabled);
+    f->addRow(tr("Plateforme"), service);
+    f->addRow(tr("Nom"), name);
+    f->addRow(tr("Serveur"), server);
+    f->addRow(tr("Clé de flux"), keyRow);
+    f->addRow(QString(), link);
+    f->addRow(QString(), help);
+    f->addRow(useAuth);
+    f->addRow(tr("Utilisateur"), user);
+    f->addRow(tr("Mot de passe"), pass);
+    f->addRow(enabled);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    f->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    auto auth = [useAuth, user, pass] {
+        user->setEnabled(useAuth->isChecked());
+        pass->setEnabled(useAuth->isChecked());
+    };
+    connect(useAuth, &QCheckBox::toggled, &dlg, auth);
+    auth();
+    auto fillServers = [service, server, link, help] {
+        const StreamService *svc = findService(service->currentData().toString());
+        server->clear();
+        if (!svc)
+            return;
+        for (const StreamServer &s : svc->servers)
+            server->addItem(QStringLiteral("%1 — %2").arg(s.name, s.url), s.url);
+        if (svc->servers.isEmpty())
+            server->setCurrentText(QString());
+        link->setText(svc->keyUrl.isEmpty()
+                          ? QString()
+                          : QStringLiteral("<a href=\"%1\">%2</a>").arg(svc->keyUrl, tr("Obtenir ma clé de flux ↗")));
+        help->setText(svc->help);
+    };
+    selectData(service, d.service);
+    fillServers();
+    if (!d.server.isEmpty()) {
+        const int i = server->findData(d.server);
+        if (i >= 0)
+            server->setCurrentIndex(i);
+        else
+            server->setCurrentText(d.server);
+    }
+    connect(service, qOverload<int>(&QComboBox::currentIndexChanged), &dlg, fillServers);
+
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    d.service = service->currentData().toString();
+    d.name = name->text().trimmed();
+    const QString typed = server->currentText().trimmed();
+    const int idx = server->findText(typed);
+    d.server = idx >= 0 ? server->itemData(idx).toString() : typed;
+    if (d.server.isEmpty())
+        d.server = server->currentData().toString();
+    d.key = key->text().trimmed();
+    d.useAuth = useAuth->isChecked();
+    d.username = user->text();
+    d.password = pass->text();
+    d.enabled = enabled->isChecked();
+    if (isNew)
+        m_extraDests.append(d);
+    else
+        m_extraDests[index] = d;
+    refreshDestinationList();
+    m_destList->setCurrentRow(isNew ? int(m_extraDests.size()) - 1 : index);
 }
 
 void StudioSettingsDialog::serviceChanged()
@@ -770,6 +969,8 @@ StudioSettings StudioSettingsDialog::settings() const
         s.stream.server = m_server->currentData().toString();
     s.stream.key = m_key->text().trimmed();
     s.stream.useAuth = m_useAuth->isChecked();
+    s.stream.primaryEnabled = m_primaryEnabled->isChecked();
+    s.stream.extraDestinations = m_extraDests;
     s.stream.username = m_user->text();
     s.stream.password = m_pass->text();
     s.stream.video = m_streamEnc->value();

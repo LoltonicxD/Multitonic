@@ -614,6 +614,12 @@ QDockWidget *StudioPage::buildControlsDock()
     auto *settings = ui::button(tr("Paramètres"), QStringLiteral("settings"));
     auto *folder = ui::button(tr("Enregistrements"), QStringLiteral("folder"));
     v->addWidget(m_streamButton);
+    m_destinationsLabel = new QLabel;
+    m_destinationsLabel->setObjectName(QStringLiteral("Muted"));
+    m_destinationsLabel->setWordWrap(true);
+    m_destinationsLabel->setTextFormat(Qt::RichText);
+    connect(m_destinationsLabel, &QLabel::linkActivated, this, [this] { openSettings(QStringLiteral("stream")); });
+    v->addWidget(m_destinationsLabel);
     auto *recRow = new QHBoxLayout;
     recRow->addWidget(m_recordButton, 1);
     recRow->addWidget(m_pauseButton);
@@ -875,6 +881,7 @@ void StudioPage::refreshControls()
         b->style()->unpolish(b);
         b->style()->polish(b);
     }
+    refreshDestinations();
     m_livePill->setVisible(live || reconnecting);
     ui::setPillState(m_livePill, reconnecting ? "warn" : "error", reconnecting ? tr("RECONNEXION") : tr("● EN DIRECT"));
     m_recPill->setVisible(rec);
@@ -882,6 +889,56 @@ void StudioPage::refreshControls()
                      m_outputs->isRecordPaused() ? tr("❚❚ PAUSE") : tr("● REC"));
     AppEvents::instance()->setConversionRunning(live || rec || replay || reconnecting);
     refreshStatus();
+}
+
+void StudioPage::refreshDestinations()
+{
+    if (!m_destinationsLabel)
+        return;
+    const bool live = m_outputs && (m_outputs->isActive(OutputManager::Stream) || m_outputs->isReconnecting());
+    QStringList rows;
+    auto row = [&rows](const QString &dot, const QString &color, const QString &name, const QString &state,
+                       const QString &tip) {
+        rows << QStringLiteral("<span style='color:%1'>%2</span> %3 <span style='color:%4'>%5</span>%6")
+                    .arg(color, dot, name.toHtmlEscaped(), theme::textMuted.name(), state.toHtmlEscaped(),
+                         tip.isEmpty() ? QString() : QStringLiteral("<br><small>%1</small>").arg(tip.toHtmlEscaped()));
+    };
+    if (live && m_outputs) {
+        for (const OutputManager::DestinationState &d : m_outputs->destinations()) {
+            switch (d.state) {
+            case OutputManager::DestinationState::Connecting:
+                row(QStringLiteral("●"), theme::warning.name(), d.name, tr("connexion…"), QString());
+                break;
+            case OutputManager::DestinationState::Live:
+                row(QStringLiteral("●"), theme::danger.name(), d.name, tr("en direct"), QString());
+                break;
+            case OutputManager::DestinationState::Failed:
+                row(QStringLiteral("✕"), theme::danger.name(), d.name, tr("décroché"), d.message.left(120));
+                break;
+            case OutputManager::DestinationState::Stopped:
+                row(QStringLiteral("○"), theme::textMuted.name(), d.name, tr("arrêté"), QString());
+                break;
+            }
+        }
+    } else {
+        QList<StreamDestination> all;
+        all.append(m_settings.stream.primary());
+        all.append(m_settings.stream.extraDestinations);
+        int active = 0;
+        for (const StreamDestination &d : all)
+            active += d.enabled ? 1 : 0;
+        if (all.size() > 1 || active == 0) {
+            for (const StreamDestination &d : all)
+                row(d.enabled ? QStringLiteral("●") : QStringLiteral("○"),
+                    d.enabled ? theme::success.name() : theme::textMuted.name(), d.displayName(),
+                    d.enabled ? tr("prêt") : tr("désactivé"), QString());
+        } else {
+            row(QStringLiteral("●"), theme::success.name(), all.first().displayName(), QString(), QString());
+        }
+    }
+    if (!live)
+        rows << QStringLiteral("<a href='stream'>%1</a>").arg(tr("Plateformes de diffusion…"));
+    m_destinationsLabel->setText(rows.join(QStringLiteral("<br>")));
 }
 
 void StudioPage::refreshStatus()
@@ -1085,18 +1142,26 @@ void StudioPage::toggleStream()
             m_outputs->stopRecord();
         return;
     }
-    if (m_settings.stream.key.trimmed().isEmpty() && m_settings.stream.service != QLatin1String("custom")) {
-        if (askYesNo(this, tr("Clé de flux manquante"),
-                                  tr("Aucune clé de flux n'est configurée. Ouvrir les paramètres de diffusion ?"))
+    const QList<StreamDestination> dests = m_settings.stream.activeDestinations();
+    QString problem = dests.isEmpty() ? tr("Aucune plateforme de diffusion n'est activée.") : QString();
+    for (const StreamDestination &d : dests)
+        if (problem.isEmpty())
+            problem = checkDestination(d);
+    if (!problem.isEmpty()) {
+        if (askYesNo(this, tr("Diffusion à configurer"), tr("%1\nOuvrir les paramètres de diffusion ?").arg(problem))
             == QMessageBox::Yes)
             openSettings(QStringLiteral("stream"));
         return;
     }
+    QStringList names;
+    for (const StreamDestination &d : dests)
+        names << d.displayName();
     if (m_settings.general.confirmStartStream
         && askYesNo(this, tr("Démarrer la diffusion"),
-                                 tr("Passer en direct sur %1 ?").arg(findService(m_settings.stream.service)
-                                                                        ? findService(m_settings.stream.service)->name
-                                                                        : m_settings.stream.service))
+                    dests.size() > 1 ? tr("Passer en direct simultanément sur %n plateformes : %1 ?", nullptr,
+                                          int(dests.size()))
+                                           .arg(names.join(QStringLiteral(", ")))
+                                     : tr("Passer en direct sur %1 ?").arg(names.value(0)))
                != QMessageBox::Yes)
         return;
     QString err;

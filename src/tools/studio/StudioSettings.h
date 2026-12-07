@@ -30,6 +30,24 @@ struct EncoderSettings
     static EncoderSettings fromMap(const QVariantMap &m);
 };
 
+// Une destination de diffusion (plateforme + clé). Le flux est encodé une seule fois puis
+// envoyé à toutes les destinations actives (multi-diffusion).
+struct StreamDestination
+{
+    QString name;                                // nom affiché (vide = nom du service)
+    bool enabled = true;
+    QString service = QStringLiteral("youtube");
+    QString server;                              // vide = serveur par défaut du service
+    QString key;
+    bool useAuth = false;
+    QString username;
+    QString password;
+
+    QString displayName() const;
+    QVariantMap toMap() const;
+    static StreamDestination fromMap(const QVariantMap &m);
+};
+
 struct StreamSettings
 {
     QString service = QStringLiteral("twitch");
@@ -41,6 +59,13 @@ struct StreamSettings
     EncoderSettings video;
     int audioBitrate = 160;
     int audioTrack = 1;                          // 1..6
+    bool primaryEnabled = true;                  // la destination ci-dessus (service/serveur/clé)
+    QList<StreamDestination> extraDestinations;  // multi-diffusion : destinations supplémentaires
+
+    // Destination principale (champs ci-dessus) sous forme de StreamDestination.
+    StreamDestination primary() const;
+    // Toutes les destinations actives, la principale en premier.
+    QList<StreamDestination> activeDestinations() const;
 };
 
 struct RecordSettings

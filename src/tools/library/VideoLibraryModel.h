@@ -108,6 +108,8 @@ public:
 signals:
     void busyChanged(bool busy);
     void importFinished(int added);
+    // Fichiers ajoutés par un import (chemins dans le dépôt après copie éventuelle).
+    void mediaImported(const QStringList &paths);
     void vaultSynced(int added);
 
 private:

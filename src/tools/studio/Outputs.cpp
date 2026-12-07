@@ -91,9 +91,25 @@ void OutputSession::begin(const QString &ffmpeg, const Planner &planner, int fra
             emit statsUpdated(m_stats, m_skipped);
     });
     connect(m_process, &QProcess::readyReadStandardError, this, [this] {
-        m_errors += m_process->readAllStandardError();
+        const QByteArray chunk = m_process->readAllStandardError();
+        m_errors += chunk;
         if (m_errors.size() > 16000)
             m_errors = m_errors.right(8000);
+        // Multi-diffusion : repérer une plateforme qui décroche pendant que les autres continuent.
+        if (m_plan.destinations.size() > 1) {
+            m_errorLine += chunk;
+            int nl;
+            while ((nl = m_errorLine.indexOf('\n')) >= 0) {
+                const QString line = QString::fromUtf8(m_errorLine.left(nl)).trimmed();
+                m_errorLine.remove(0, nl + 1);
+                QString reason;
+                const int idx = parseTeeFailure(line, &reason);
+                if (idx >= 0)
+                    emit destinationFailed(idx, maskSecrets(reason));
+            }
+            if (m_errorLine.size() > 8000)
+                m_errorLine.clear();
+        }
     });
     connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         m_running = false;
@@ -102,8 +118,7 @@ void OutputSession::begin(const QString &ffmpeg, const Planner &planner, int fra
         QStringList lines = QString::fromUtf8(m_errors).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
         // Ne pas afficher la clé de flux dans les messages.
         for (QString &l : lines)
-            if (!m_plan.target.isEmpty() && m_plan.target != m_plan.displayTarget)
-                l.replace(m_plan.target, m_plan.displayTarget);
+            l = maskSecrets(l);
         const QString tail = lines.mid(qMax(0, lines.size() - 4)).join(QLatin1Char('\n')).trimmed();
         const bool ok = status == QProcess::NormalExit && code == 0;
         if (!m_finishedEmitted) {
@@ -118,6 +133,19 @@ void OutputSession::begin(const QString &ffmpeg, const Planner &planner, int fra
     }
     m_running = true;
     emit started(m_plan.displayTarget);
+}
+
+QString OutputSession::maskSecrets(QString text) const
+{
+    for (const PlannedDestination &d : m_plan.destinations) {
+        if (!d.url.isEmpty() && d.url != d.displayUrl) {
+            text.replace(teeEscape(d.url), d.displayUrl);
+            text.replace(d.url, d.displayUrl);
+        }
+    }
+    if (!m_plan.target.isEmpty() && m_plan.target != m_plan.displayTarget)
+        text.replace(m_plan.target, m_plan.displayTarget);
+    return text;
 }
 
 void OutputSession::flushAudio(int input)
@@ -303,7 +331,31 @@ bool OutputManager::launch(Kind k, const StudioSettings &s, const OutputSession:
     connect(session, &OutputSession::statsUpdated, this, [this, k](const OutputStats &st, qint64 skipped) {
         m_h[k].stats = st;
         m_h[k].skipped = skipped;
+        if (k == Stream && st.frames > 0) {
+            bool changed = false;
+            for (DestinationState &d : m_destinations)
+                if (d.state == DestinationState::Connecting) {
+                    d.state = DestinationState::Live;
+                    changed = true;
+                }
+            if (changed)
+                emit stateChanged();
+        }
     });
+    if (k == Stream) {
+        connect(session, &OutputSession::destinationFailed, this, [this](int index, const QString &reason) {
+            if (index < 0 || index >= m_destinations.size())
+                return;
+            DestinationState &d = m_destinations[index];
+            d.state = DestinationState::Failed;
+            d.message = reason;
+            emit message(tr("%1 : la diffusion a décroché%2. Les autres plateformes continuent ; "
+                            "redémarrez le streaming pour la reconnecter.")
+                             .arg(d.name, reason.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(reason)),
+                         true);
+            emit stateChanged();
+        });
+    }
     connect(session, &OutputSession::finished, this,
             [this, k](bool ok, const QString &msg) { onFinished(k, ok, msg); });
     h.video = connect(m_render, &RenderThread::programFrame, session, &OutputSession::onVideo, Qt::QueuedConnection);
@@ -326,8 +378,9 @@ bool OutputManager::startStream(const StudioSettings &s, QString *error)
         return false;
     }
     m_streamSettings = s;
-    if (!m_reconnectTimer.isActive() && m_retries == 0)
-        m_retries = 0;
+    m_destinations.clear();
+    for (const PlannedDestination &d : check.destinations)
+        m_destinations.append({d.name, d.displayUrl, DestinationState::Connecting, QString()});
     return launch(Stream, s, [s](const QString &url) { return planStream(s, url); }, check.displayTarget, error);
 }
 
@@ -474,6 +527,13 @@ void OutputManager::onFinished(Kind k, bool ok, const QString &msg)
     teardown(k);
 
     if (k == Stream) {
+        for (DestinationState &d : m_destinations) {
+            if (d.state == DestinationState::Failed)
+                continue;
+            d.state = (user || ok) ? DestinationState::Stopped : DestinationState::Failed;
+            if (!user && !ok)
+                d.message = msg;
+        }
         if (!user && s.advanced.autoReconnect && m_retries < s.advanced.maxRetries && wasRunning) {
             emit message(tr("Diffusion interrompue : %1\nNouvelle tentative dans %2 s.")
                              .arg(msg.isEmpty() ? tr("connexion perdue") : msg)

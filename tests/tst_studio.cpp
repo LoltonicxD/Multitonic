@@ -13,6 +13,7 @@
 #include "tools/studio/StudioModel.h"
 #include "tools/studio/StudioPage.h"
 #include "tools/studio/StudioSettings.h"
+#include "tools/studio/StudioSettingsDialog.h"
 #include "tools/studio/VideoFilters.h"
 
 #include <QtMath>
@@ -227,8 +228,89 @@ private slots:
         QCOMPARE(rec.tracks, (QList<int>{1, 2}));
         QCOMPARE(rec.args.last(), QStringLiteral("/tmp/x.mkv"));
 
+        // Multi-diffusion : un seul encodage, muxer « tee » vers chaque plateforme active.
+        StreamDestination yt;
+        yt.service = QStringLiteral("youtube");
+        yt.key = QStringLiteral("yt-secret|key");
+        StreamDestination fb;
+        fb.service = QStringLiteral("facebook");
+        fb.key = QStringLiteral("fb-secret");
+        fb.enabled = false;
+        StreamDestination srt;
+        srt.service = QStringLiteral("custom");
+        srt.name = QStringLiteral("Régie");
+        srt.server = QStringLiteral("srt://10.0.0.2:9000?streamid=abc");
+        s.stream.extraDestinations = {yt, fb, srt};
+        const OutputPlan multi = planStream(s, QStringLiteral("tcp://127.0.0.1:1"));
+        QVERIFY2(multi.ok(), qPrintable(multi.error));
+        QCOMPARE(multi.destinations.size(), 3); // Facebook désactivé
+        QCOMPARE(multi.destinations.at(0).name, QStringLiteral("Twitch"));
+        QCOMPARE(multi.destinations.at(1).name, QStringLiteral("YouTube"));
+        QCOMPARE(multi.destinations.at(2).name, QStringLiteral("Régie"));
+        QCOMPARE(multi.args.count(QStringLiteral("-c:v")), 1);
+        const int tee = multi.args.indexOf(QStringLiteral("tee"));
+        QVERIFY(tee > 0 && multi.args.at(tee - 1) == QLatin1String("-f"));
+        QVERIFY(multi.args.contains(QStringLiteral("+global_header")));
+        const QString list = multi.args.last();
+        QCOMPARE(list.count(QStringLiteral("onfail=ignore")), 3);
+        QVERIFY(list.contains(QStringLiteral("[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://live.twitch.tv/app/live_secret")));
+        QVERIFY(list.contains(QStringLiteral("rtmps://a.rtmps.youtube.com:443/live2/yt-secret\\|key")));
+        QVERIFY(list.contains(QStringLiteral("[f=mpegts:onfail=ignore]srt://10.0.0.2:9000?streamid=abc")));
+        QVERIFY(!multi.displayTarget.contains(QStringLiteral("secret")));
+        QVERIFY(!multi.args.contains(QStringLiteral("fb-secret")));
+
+        // Destination principale désactivée : seules les supplémentaires partent (une seule → FLV direct).
+        s.stream.primaryEnabled = false;
+        s.stream.extraDestinations = {yt};
+        const OutputPlan only = planStream(s, QStringLiteral("tcp://127.0.0.1:1"));
+        QVERIFY2(only.ok(), qPrintable(only.error));
+        QCOMPARE(only.destinations.size(), 1);
+        QVERIFY(!only.args.contains(QStringLiteral("tee")));
+        QVERIFY(only.args.last().startsWith(QStringLiteral("rtmps://a.rtmps.youtube.com")));
+        // Une destination supplémentaire sans clé est refusée en la nommant.
+        yt.key.clear();
+        s.stream.extraDestinations = {yt};
+        const OutputPlan missing = planStream(s, QStringLiteral("tcp://127.0.0.1:1"));
+        QVERIFY(!missing.ok());
+        QVERIFY2(missing.error.contains(QStringLiteral("YouTube")), qPrintable(missing.error));
+        s.stream.extraDestinations.clear();
+        QVERIFY(!planStream(s, QStringLiteral("tcp://127.0.0.1:1")).ok()); // aucune destination
+        s.stream.primaryEnabled = true;
+
         QCOMPARE(recordingExtension(QStringLiteral("fmp4")), QStringLiteral("mp4"));
         QCOMPARE(recordingExtension(QStringLiteral("ts")), QStringLiteral("ts"));
+    }
+
+    void multistreamHelpers()
+    {
+        QCOMPARE(teeEscape(QStringLiteral("rtmp://h/a|b'c\\d")), QStringLiteral("rtmp://h/a\\|b\\'c\\\\d"));
+        QString why;
+        QCOMPARE(parseTeeFailure(QStringLiteral("[tee @ 0x55d] Slave muxer #1 failed: Connection refused, continuing with 2/3 slaves."), &why), 1);
+        QCOMPARE(why, QStringLiteral("Connection refused"));
+        QCOMPARE(parseTeeFailure(QStringLiteral("[tee @ 0x1] Slave muxer #0 failed, aborting."), &why), 0);
+        QCOMPARE(parseTeeFailure(QStringLiteral("frame=  10 fps=0.0")), -1);
+
+        // Les destinations survivent à un aller-retour des réglages.
+        StudioSettings s = StudioSettings::defaults();
+        StreamDestination d;
+        d.name = QStringLiteral("Seconde chaîne");
+        d.service = QStringLiteral("kick");
+        d.server = QStringLiteral("rtmps://x.example/app");
+        d.key = QStringLiteral("sk_123");
+        d.enabled = false;
+        s.stream.extraDestinations = {d};
+        s.stream.primaryEnabled = false;
+        const StudioSettings back = StudioSettings::fromMap(s.toMap());
+        QCOMPARE(back.stream.primaryEnabled, false);
+        QCOMPARE(back.stream.extraDestinations.size(), 1);
+        const StreamDestination &b = back.stream.extraDestinations.first();
+        QCOMPARE(b.name, d.name);
+        QCOMPARE(b.service, d.service);
+        QCOMPARE(b.server, d.server);
+        QCOMPARE(b.key, d.key);
+        QCOMPARE(b.enabled, false);
+        QVERIFY(back.stream.activeDestinations().isEmpty());
+        QCOMPARE(StreamDestination().displayName(), QStringLiteral("YouTube"));
     }
 
     void progressParse()
@@ -653,6 +735,58 @@ private slots:
         const double rdur = rinfo.value("format").toObject().value("duration").toString().toDouble();
         QVERIFY2(rdur > 1.5, qPrintable(QString::number(rdur)));
 
+        // Multi-diffusion réelle : deux serveurs RTMP locaux + une plateforme injoignable.
+        // L'injoignable décroche sans couper les deux autres.
+        auto freePort = [] {
+            QTcpServer p;
+            p.listen(QHostAddress::LocalHost);
+            return p.serverPort();
+        };
+        const quint16 portA = freePort();
+        const quint16 portB = freePort();
+        const quint16 dead = freePort();
+        const QString recvA = dir.filePath(QStringLiteral("a.flv"));
+        const QString recvB = dir.filePath(QStringLiteral("b.flv"));
+        QProcess serverA, serverB;
+        serverA.start(ffmpeg::ffmpegPath(), {"-hide_banner", "-loglevel", "error", "-y", "-listen", "1", "-i",
+                                             QStringLiteral("rtmp://127.0.0.1:%1/live/keyA").arg(portA), "-c", "copy", recvA});
+        serverB.start(ffmpeg::ffmpegPath(), {"-hide_banner", "-loglevel", "error", "-y", "-listen", "1", "-i",
+                                             QStringLiteral("rtmp://127.0.0.1:%1/live/keyB").arg(portB), "-c", "copy", recvB});
+        QVERIFY(serverA.waitForStarted());
+        QVERIFY(serverB.waitForStarted());
+        QTest::qWait(800);
+        s.stream.server = QStringLiteral("rtmp://127.0.0.1:%1/live").arg(portA);
+        s.stream.key = QStringLiteral("keyA");
+        StreamDestination b;
+        b.name = QStringLiteral("Serveur B");
+        b.service = QStringLiteral("custom");
+        b.server = QStringLiteral("rtmp://127.0.0.1:%1/live").arg(portB);
+        b.key = QStringLiteral("keyB");
+        StreamDestination gone;
+        gone.name = QStringLiteral("Injoignable");
+        gone.service = QStringLiteral("custom");
+        gone.server = QStringLiteral("rtmp://127.0.0.1:%1/live").arg(dead);
+        gone.key = QStringLiteral("nokey");
+        s.stream.extraDestinations = {b, gone};
+        QVERIFY2(out.startStream(s, &err), qPrintable(err));
+        QCOMPARE(out.destinations().size(), 3);
+        QTest::qWait(3500);
+        QVERIFY(out.isActive(OutputManager::Stream));
+        QVERIFY(out.stats(OutputManager::Stream).frames > 30);
+        const auto states = out.destinations();
+        QCOMPARE(states.at(0).state, OutputManager::DestinationState::Live);
+        QCOMPARE(states.at(1).state, OutputManager::DestinationState::Live);
+        QCOMPARE(states.at(2).state, OutputManager::DestinationState::Failed);
+        out.stopStream();
+        QVERIFY(serverA.waitForFinished(20000));
+        QVERIFY(serverB.waitForFinished(20000));
+        for (const QString &f : {recvA, recvB}) {
+            const QJsonObject mi = probe(f);
+            QCOMPARE(mi.value("streams").toArray().size(), 2);
+            const double d = mi.value("format").toObject().value("duration").toString().toDouble();
+            QVERIFY2(d > 1.5, qPrintable(f + QLatin1Char(' ') + QString::number(d)));
+        }
+
         feeder.stop();
         mixer.stop();
         render->stopRendering();
@@ -667,6 +801,26 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&page));
         QVERIFY(page.model()->scenes().size() >= 1);
         QTest::qWait(300);
+    }
+
+    void settingsDialogKeepsDestinations()
+    {
+        StudioSettings s = StudioSettings::defaults();
+        StreamDestination d;
+        d.service = QStringLiteral("youtube");
+        d.key = QStringLiteral("abcd");
+        StreamDestination off;
+        off.service = QStringLiteral("facebook");
+        off.enabled = false;
+        s.stream.extraDestinations = {d, off};
+        s.stream.primaryEnabled = false;
+        StudioSettingsDialog dlg(s, false);
+        dlg.showPage(QStringLiteral("stream"));
+        const StudioSettings back = dlg.settings();
+        QCOMPARE(back.stream.primaryEnabled, false);
+        QCOMPARE(back.stream.extraDestinations.size(), 2);
+        QCOMPARE(back.stream.extraDestinations.at(0).key, QStringLiteral("abcd"));
+        QCOMPARE(back.stream.extraDestinations.at(1).enabled, false);
     }
 };
 

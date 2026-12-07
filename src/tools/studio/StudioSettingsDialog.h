@@ -87,6 +87,11 @@ private:
     QLabel *m_serviceHelp, *m_keyLink, *m_recommend;
     QPushButton *m_refreshServers;
     QNetworkAccessManager *m_net = nullptr;
+    QCheckBox *m_primaryEnabled;
+    QListWidget *m_destList;                      // multi-diffusion : destinations supplémentaires
+    QList<StreamDestination> m_extraDests;
+    void refreshDestinationList();
+    void editDestination(int index);              // -1 = nouvelle destination
     // Sortie
     EncoderForm *m_streamEnc, *m_recordEnc;
     QSpinBox *m_streamAudioBitrate, *m_recordAudioBitrate, *m_replaySeconds;

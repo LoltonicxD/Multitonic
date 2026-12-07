@@ -297,6 +297,8 @@ int VideoLibraryModel::importFiles(const QStringList &paths, bool copyToVault)
         (copyToVault && !vault::isInside(f, vaultDir) ? toCopy : direct) << f;
     addPaths(direct);
     if (toCopy.isEmpty()) {
+        if (!direct.isEmpty())
+            emit mediaImported(direct);
         emit importFinished(int(direct.size()));
         return int(direct.size());
     }
@@ -306,12 +308,14 @@ int VideoLibraryModel::importFiles(const QStringList &paths, bool copyToVault)
     m_copying = true;
     const int already = int(direct.size());
     auto *watcher = new QFutureWatcher<QStringList>(this);
-    connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, already] {
+    connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, already, direct] {
         const QStringList copied = watcher->result();
         watcher->deleteLater();
         m_copying = false;
         setBusy(false);
         addPaths(copied);
+        if (!direct.isEmpty() || !copied.isEmpty())
+            emit mediaImported(direct + copied);
         emit importFinished(already + int(copied.size()));
         if (m_watcher)
             updateWatchedDirs();
