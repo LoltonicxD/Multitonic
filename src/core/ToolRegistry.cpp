@@ -13,6 +13,7 @@
 #include "tools/resizer/ResizerTool.h"
 #include "tools/schema/SchemaTool.h"
 #include "tools/studio/StudioTool.h"
+#include "tools/temptaff/TempTaffTool.h"
 
 namespace mt {
 
@@ -40,6 +41,7 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<DocumentTool>());
     r.add(std::make_unique<FillKeyTool>());
     r.add(std::make_unique<ResizerTool>());
+    r.add(std::make_unique<TempTaffTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 

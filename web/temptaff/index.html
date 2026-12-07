@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>TempTaff • Suivi d'heures 35h</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236366f1'/%3E%3Ctext x='32' y='42' font-size='26' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3ETT%3C/text%3E%3C/svg%3E">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<!--
+  TempTaff — site web en un seul fichier.
+  Base de données : Firebase Firestore (projet « heuretaf »), même format que la version précédente :
+    users/{identifiant}                 { pin, createdAt }        (ou pinHash si le compte a été sécurisé)
+    users/{identifiant}/weeks/{AAAA-Wss} { shifts: [ ... ] }
+    radar/{identifiant}                 { user, status, timestamp }
+  Le logiciel Multitonic (outil « TempTaff ») lit et écrit exactement les mêmes documents.
+-->
+<style>
+  :root {
+    --bg: #0b1020; --panel: #111827; --panel2: #0f172a; --raised: #1e293b; --border: #1f2a3d; --border2: #334155;
+    --text: #e2e8f0; --strong: #ffffff; --muted: #94a3b8; --faint: #64748b;
+    --accent: #6366f1; --accent2: #818cf8; --on-accent: #fff;
+    --ok: #34d399; --warn: #fbbf24; --bad: #fb7185; --night: #f59e0b;
+    --radius: 16px; --shadow: 0 10px 30px -12px rgba(0,0,0,.45);
+  }
+  body.theme-light {
+    --bg: #f1f5f9; --panel: #ffffff; --panel2: #f8fafc; --raised: #f1f5f9; --border: #e2e8f0; --border2: #cbd5e1;
+    --text: #0f172a; --strong: #0f172a; --muted: #475569; --faint: #64748b;
+    --accent: #2563eb; --accent2: #2563eb; --ok: #059669; --warn: #d97706; --bad: #e11d48; --night: #d97706;
+    --shadow: 0 6px 18px -10px rgba(15,23,42,.25);
+  }
+  body.theme-regie {
+    --bg: #000; --panel: #070000; --panel2: #050000; --raised: #110000; --border: #330000; --border2: #550000;
+    --text: #ff5555; --strong: #ff7777; --muted: #cc3b3b; --faint: #992222;
+    --accent: #aa0000; --accent2: #ff2222; --on-accent: #ffd0d0; --ok: #ff6600; --warn: #ff6600; --bad: #ff2222; --night: #ff6600;
+    --shadow: none;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+         min-height: 100vh; display: flex; flex-direction: column; transition: background .25s, color .25s; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .hidden { display: none !important; }
+  .wrap { width: 100%; max-width: 1080px; margin: 0 auto; padding: 16px; flex: 1; display: flex; flex-direction: column; gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+  .sub { background: var(--panel2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  .grow { flex: 1; }
+  h1, h2, h3, h4 { margin: 0; color: var(--strong); }
+  h3.section { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); } .small { font-size: 12px; } .tiny { font-size: 11px; }
+  .brand { color: var(--accent2); font-weight: 800; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 800;
+          color: var(--accent2); background: color-mix(in srgb, var(--accent) 18%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select, textarea { width: 100%; background: var(--raised); border: 1px solid var(--border2); border-radius: 12px; padding: 9px 12px; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  select:disabled { opacity: .5; }
+  textarea { resize: vertical; min-height: 48px; }
+  .btn { border: 1px solid var(--border2); background: var(--raised); border-radius: 12px; padding: 9px 14px; font-weight: 600; cursor: pointer;
+         transition: transform .05s, background .15s, border-color .15s; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); } .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.amber { background: #d97706; border-color: #f59e0b; color: #fff; } .btn.green { background: #059669; border-color: #10b981; color: #fff; }
+  .btn.ghost { background: transparent; border-color: transparent; padding: 6px 8px; color: var(--faint); }
+  .btn.ghost:hover { color: var(--strong); background: var(--raised); }
+  .btn.danger:hover { color: var(--bad); border-color: var(--bad); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .seg { display: inline-flex; gap: 4px; background: var(--panel2); border: 1px solid var(--border); padding: 4px; border-radius: 12px; flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: 9px; font-weight: 600; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .seg button.on { background: var(--accent); color: var(--on-accent); }
+  .seg button.on.amber { background: #f59e0b; color: #111; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid transparent; }
+  .pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+  .pill.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+  .pill.info { color: var(--accent2); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+  .pill.off { color: var(--muted); background: var(--raised); border-color: var(--border2); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat .v { font-size: 26px; font-weight: 800; margin-top: 4px; letter-spacing: -.02em; }
+  .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  .span2 { grid-column: span 2; } .span3 { grid-column: span 3; } .span6 { grid-column: span 6; }
+  .shift { display: flex; gap: 12px; justify-content: space-between; align-items: center; background: var(--panel2); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+  .shift.recup { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .shift.editing { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .show { font-size: 12px; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 25%, transparent); padding: 2px 8px; border-radius: 8px; }
+  .patch { margin-top: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+  .counted { font-size: 19px; font-weight: 800; color: var(--accent2); text-align: right; }
+  .radar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .radar .who { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border2); background: var(--raised); font-size: 12px; font-weight: 600; color: var(--muted); }
+  .radar .who.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .radar .who.stale { opacity: .55; }
+  .solde { display: flex; gap: 20px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+           background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--panel)), var(--panel)); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .solde .big { font-size: 40px; font-weight: 900; letter-spacing: -.03em; }
+  .charts { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  .rank { display: flex; justify-content: space-between; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--strong); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-weight: 600;
+           box-shadow: var(--shadow); z-index: 50; max-width: 90vw; }
+  .toast.bad { background: var(--bad); color: #fff; }
+  .net { font-size: 11px; font-weight: 700; }
+  footer { border-top: 1px solid var(--border); padding: 16px; text-align: center; font-size: 12px; color: var(--muted); }
+  #print-area { display: none; }
+  @media (max-width: 760px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .grid6 { grid-template-columns: repeat(2, 1fr); }
+    .span3, .span6 { grid-column: span 2; }
+    .charts { grid-template-columns: 1fr; }
+    .shift { flex-direction: column; align-items: stretch; }
+    .solde .big { font-size: 32px; }
+  }
+  @media print {
+    body > :not(#print-area) { display: none !important; }
+    #print-area { display: block !important; color: #000; background: #fff; }
+    @page { margin: 1.5cm; }
+  }
+</style>
+</head>
+<body class="theme-dark">
+<div id="print-area"></div>
+
+<!-- CONNEXION -->
+<div id="auth-screen" class="wrap" style="justify-content:center; align-items:center;">
+  <div class="card" style="width:100%; max-width:420px;">
+    <div class="row between" style="margin-bottom:4px;">
+      <h1 class="brand" style="font-size:26px;">TempTaff</h1>
+      <span class="pill info">Base 35h</span>
+    </div>
+    <p class="muted small" style="margin:0 0 18px;">Plateforme technique & synchronisation cloud</p>
+    <form id="auth-form" autocomplete="on" onsubmit="return false;">
+      <label class="f" for="auth-user">Identifiant</label>
+      <input id="auth-user" type="text" placeholder="ex : theandre" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <div style="height:12px"></div>
+      <label class="f" for="auth-pin">Code PIN</label>
+      <input id="auth-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="current-password">
+      <p id="auth-error" class="small hidden" style="color:var(--bad); margin:10px 0 0;"></p>
+      <div class="row" style="margin-top:16px;">
+        <button id="btn-login" class="btn primary grow" type="submit">Connexion</button>
+        <button id="btn-register" class="btn grow" type="button">Créer un compte</button>
+      </div>
+    </form>
+    <p class="tiny faint" style="margin:14px 0 0;">Mêmes comptes que le logiciel Multitonic (outil TempTaff).</p>
+  </div>
+</div>
+
+<!-- APPLICATION -->
+<div id="app-screen" class="wrap hidden">
+  <div class="card row between" style="padding:14px;">
+    <div class="row">
+      <div class="logo">TT</div>
+      <div>
+        <div class="row" style="gap:6px;"><h1 style="font-size:18px;">TempTaff</h1><span class="faint">•</span><span id="display-user" class="brand" style="text-transform:capitalize;"></span></div>
+        <div class="row" style="gap:8px;"><span class="tiny muted">Spectacle vivant & suivi 35h</span><span id="net" class="net"></span></div>
+      </div>
+    </div>
+    <div class="row">
+      <button id="theme-btn" class="btn small" type="button">🌙 Sombre</button>
+      <div class="seg" role="tablist">
+        <button data-tab="dashboard" class="on">🏠 Semaine</button>
+        <button data-tab="stats">📈 Stats</button>
+        <button data-tab="data">💾 Données</button>
+      </div>
+      <button id="btn-logout" class="btn small danger" type="button">Déconnexion</button>
+    </div>
+  </div>
+
+  <!-- ONGLET SEMAINE -->
+  <section id="tab-dashboard" class="tab" style="display:flex; flex-direction:column; gap:18px;">
+    <div class="card">
+      <div class="row between" style="margin-bottom:10px;"><h3 class="section">📡 Radar crew (aujourd'hui)</h3><span class="tiny faint">Synchronisé en temps réel</span></div>
+      <div id="radar-list" class="radar"><span class="small faint">Chargement…</span></div>
+    </div>
+
+    <div class="card row between">
+      <div>
+        <h3 class="section">Tableau de bord de la semaine</h3>
+        <div id="week-label" class="small muted" style="margin-top:2px;"></div>
+      </div>
+      <div class="row">
+        <button class="btn" id="week-prev" type="button" title="Semaine précédente">◀</button>
+        <input id="week-picker" type="week" style="width:auto;">
+        <button class="btn" id="week-next" type="button" title="Semaine suivante">▶</button>
+        <button class="btn" id="week-today" type="button">Aujourd'hui</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="card stat"><div class="small muted">Total comptabilisé</div><div id="stat-counted" class="v" style="color:var(--accent2)">0h00</div><div class="tiny faint">Objectif : 35h00</div></div>
+      <div class="card stat"><div class="small muted">Heures réelles</div><div id="stat-real" class="v">0h00</div><div class="tiny faint">Hors majoration</div></div>
+      <div class="card stat"><div class="small muted">Heures de nuit</div><div id="stat-night" class="v" style="color:var(--night)">0h00</div><div class="tiny faint">22h – 6h</div></div>
+      <div class="card stat"><div class="small muted">Bilan base 35h</div><div id="stat-balance" class="v" style="color:var(--warn)">-35h00</div><div class="tiny faint">Solde de la semaine</div></div>
+    </div>
+
+    <div class="card" id="form-card">
+      <div class="row between" style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:14px;">
+        <h3 class="section" id="form-title">Ajouter une entrée</h3>
+        <span id="form-preview" class="pill info"></span>
+      </div>
+      <div class="grid6">
+        <div class="span2"><label class="f" for="shift-date">Date</label><input id="shift-date" type="date"></div>
+        <div><label class="f" for="shift-type">Type d'entrée</label>
+          <select id="shift-type"><option value="Travail">Travaillé</option><option value="Récupération">Récupération</option></select></div>
+        <div><label class="f" for="shift-night-mult">Majoration nuit (22h-6h)</label>
+          <select id="shift-night-mult"><option value="true">Oui (x2)</option><option value="false">Non (x1)</option></select></div>
+        <div><label class="f" for="shift-start">Début</label><input id="shift-start" type="time" value="09:00"></div>
+        <div><label class="f" for="shift-end">Fin</label><input id="shift-end" type="time" value="17:00"></div>
+        <div><label class="f" for="shift-break">Pause (min)</label><input id="shift-break" type="number" value="60" min="0" step="5"></div>
+        <div><label class="f" for="shift-category">Catégorie</label>
+          <select id="shift-category"><option value="Théâtre">Théâtre</option><option value="Concert">Concert</option><option value="Spectacle Humour">Humour</option><option value="Spectacle Danse">Danse</option><option value="Spectacle Communal">Communal</option><option value="Préparation">Préparation</option><option value="Autres">Autres</option></select></div>
+        <div class="span2"><label class="f" for="shift-role">Poste technique</label>
+          <select id="shift-role"><option value="Lumière">💡 Lumière</option><option value="Son">🔊 Son</option><option value="Plateau">🏗️ Plateau</option><option value="Régie Générale">📋 Régie Générale</option><option value="Polyvalent">🔧 Polyvalent</option></select></div>
+        <div class="span2"><label class="f" for="shift-show">Nom du spectacle</label><input id="shift-show" type="text" placeholder="ex : Tribute Indochine…" list="shows-datalist"><datalist id="shows-datalist"></datalist></div>
+        <div class="span6"><label class="f" for="shift-patch">Patch & notes (optionnel)</label><textarea id="shift-patch" rows="2" placeholder="Ex : 12x OXO Color Zoom, 6x Briteq Hawk (15ch)…"></textarea></div>
+      </div>
+      <div class="row" style="margin-top:14px;">
+        <button id="btn-save" class="btn primary grow" type="button">Enregistrer cette entrée</button>
+        <button id="btn-cancel-edit" class="btn hidden" type="button">Annuler la modification</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="section" style="margin-bottom:12px;">Détail de la semaine</h3>
+      <div id="shifts-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </div>
+  </section>
+
+  <!-- ONGLET STATS -->
+  <section id="tab-stats" class="tab hidden" style="flex-direction:column; gap:18px;">
+    <div class="card solde">
+      <div class="grow">
+        <h3 class="section" style="color:var(--accent2)">Solde global d'heures supp</h3>
+        <p class="small muted" style="margin:4px 0 0; max-width:440px;">Différence exacte entre tes heures cumulées et la base de 35h (pour chaque semaine saisie).</p>
+        <div class="row" style="margin-top:10px; align-items:baseline;">
+          <span id="global-overtime-value" class="big">0h00</span>
+          <span id="global-overtime-label" class="pill off">À récupérer</span>
+        </div>
+      </div>
+      <div class="sub" style="min-width:240px;">
+        <label class="f" for="hourly-rate">Taux horaire net (€/h)</label>
+        <input id="hourly-rate" type="number" value="0" min="0" step="0.1">
+        <div class="row between" style="margin-top:8px;"><span class="small faint">Valeur estimée :</span><span id="salary-estimation" style="font-weight:800; font-size:18px; color:var(--ok)">0.00 €</span></div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="row between" style="border-bottom:1px solid var(--border); padding-bottom:12px;">
+        <h2 style="font-size:16px; text-transform:uppercase; letter-spacing:.05em;">Analyses & exports</h2>
+        <div class="seg" id="period-seg">
+          <button data-period="1W">1 semaine</button><button data-period="1M" class="on">1 mois</button><button data-period="1Y">1 an</button><button data-period="5Y">Tout</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-pdf" class="btn amber grow" type="button">📄 Générer PDF (heures supp)</button>
+        <button id="btn-csv" class="btn green grow" type="button">📥 Exporter CSV (Excel)</button>
+      </div>
+      <div class="charts">
+        <div class="sub">
+          <div class="row between" style="margin-bottom:10px;"><h4 style="font-size:14px;">Évolution des heures</h4><span id="period-total-badge" class="pill info">Total : 0h00</span></div>
+          <div style="position:relative; height:260px;"><canvas id="hoursBarChart"></canvas></div>
+        </div>
+        <div class="sub">
+          <h4 style="font-size:14px; margin-bottom:8px;">% heures supp</h4>
+          <div style="position:relative; height:190px; display:grid; place-items:center;"><canvas id="overtimePieChart"></canvas><p id="pie-empty-state" class="small faint hidden" style="position:absolute;">Aucune donnée.</p></div>
+          <div id="pie-legend-details" style="margin-top:10px; display:flex; flex-direction:column; gap:4px; max-height:130px; overflow:auto;" class="small"></div>
+        </div>
+      </div>
+      <div class="sub">
+        <div class="row between" style="margin-bottom:12px;">
+          <h4 style="font-size:14px;">Podium des spectacles</h4>
+          <div class="seg" id="rank-seg"><button data-rank="total" class="on">Par total</button><button data-rank="overtime">Par heures supp</button></div>
+        </div>
+        <div id="shows-ranking-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ONGLET DONNÉES -->
+  <section id="tab-data" class="tab hidden" style="flex-direction:column; gap:18px;">
+    <div class="card">
+      <h3 class="section">Sauvegarde (JSON)</h3>
+      <p class="small muted">Exporte toutes tes semaines (sans le PIN) ou importe un fichier exporté depuis le site ou le logiciel Multitonic. L'import ajoute les entrées manquantes sans créer de doublons.</p>
+      <div class="row">
+        <button id="btn-export-json" class="btn" type="button">⬇️ Exporter mes données</button>
+        <label class="btn" style="cursor:pointer;">⬆️ Importer un fichier<input id="import-file" type="file" accept=".json,application/json" class="hidden"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h3 class="section">Sécurité du compte</h3>
+      <p class="small muted" id="security-text">Ton code PIN est enregistré tel quel dans la base. « Sécuriser mon PIN » le remplace par une empreinte (SHA-256) : le site récent et le logiciel Multitonic continuent de fonctionner, mais l'ancienne version du site ne pourra plus se connecter à ce compte.</p>
+      <div class="row">
+        <button id="btn-secure-pin" class="btn" type="button">🔒 Sécuriser mon PIN</button>
+        <button id="btn-change-pin" class="btn" type="button">Changer de PIN</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3 class="section">À propos</h3>
+      <p class="small muted" style="margin-bottom:0;">Les données sont stockées dans Firebase (projet <b>heuretaf</b>) et gardées en cache sur cet appareil : une saisie faite hors connexion est envoyée dès le retour du réseau. Le logiciel Multitonic dispose du même outil (onglet TempTaff), avec les mêmes comptes.</p>
+    </div>
+  </section>
+</div>
+
+<footer id="footer-box"><span class="brand">TempTaff</span> — Réalisé par <b>Théandre Goubet</b> © 2026</footer>
+<div id="toast" class="toast hidden"></div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js";
+  import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, setDoc, onSnapshot }
+    from "https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js";
+
+  // ---------------------------------------------------------------- Firebase
+  const firebaseConfig = {
+    apiKey: "AIzaSyAqqTa7m1cP_5RM9vl4zA6V4pGJHnx7_Fo",
+    authDomain: "heuretaf.firebaseapp.com",
+    projectId: "heuretaf",
+    storageBucket: "heuretaf.firebasestorage.app",
+    messagingSenderId: "405518566590",
+    appId: "1:405518566590:web:0f806df6f7cfacdf988aef"
+  };
+  const app = initializeApp(firebaseConfig);
+  let db;
+  try {
+    db = initializeFirestore(app, { experimentalForceLongPolling: true, localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  } catch (e) {
+    db = initializeFirestore(app, { experimentalForceLongPolling: true });
+  }
+
+  // ---------------------------------------------------------------- Constantes
+  const CATEGORIES = ["Théâtre", "Concert", "Spectacle Humour", "Spectacle Danse", "Spectacle Communal", "Préparation", "Autres"];
+  const CATEGORY_COLORS = { "Théâtre": "#6366f1", "Concert": "#f59e0b", "Spectacle Humour": "#ec4899", "Spectacle Danse": "#10b981", "Spectacle Communal": "#3b82f6", "Préparation": "#8b5cf6", "Autres": "#64748b" };
+  const ROLE_EMOJI = { "Lumière": "💡", "Son": "🔊", "Plateau": "🏗️", "Régie Générale": "📋", "Polyvalent": "🔧" };
+  const WEEK_BASE = 2100, DAY_BASE = 420;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  let currentUser = localStorage.getItem("chrono_user") || null;
+  let unsubscribeWeeks = null, unsubscribeRadar = null;
+  let allWeeksData = {};
+  let currentChartPeriod = "1M", currentRankingSort = "total";
+  let globalBalanceMinsForSalary = 0, filteredShiftsForExport = [];
+  let barChartInstance = null, pieChartInstance = null;
+  let editing = null; // { week, id }
+
+  // ---------------------------------------------------------------- Dates (heure locale)
+  const pad = (n) => String(n).padStart(2, "0");
+  const localISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const todayISO = () => localISO(new Date());
+
+  function getISOWeekFromDate(dateInput) {
+    const d = typeof dateInput === "string" ? new Date(dateInput + "T12:00:00") : new Date(dateInput);
+    d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+    const week1 = new Date(d.getFullYear(), 0, 4);
+    return `${d.getFullYear()}-W${pad(1 + Math.round(((d.getTime() - week1.getTime()) / 86400000 - 3 + (week1.getDay() + 6) % 7) / 7))}`;
+  }
+  function getMondayOfISOWeek(weekStr) {
+    const [y, w] = weekStr.split("-W").map(Number);
+    const jan4 = new Date(y, 0, 4, 12);
+    const mon = new Date(jan4); mon.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7) + (w - 1) * 7);
+    return mon;
+  }
+  function shiftWeek(weekStr, delta) { const m = getMondayOfISOWeek(weekStr); m.setDate(m.getDate() + 7 * delta); return getISOWeekFromDate(m); }
+  function weekLabel(weekStr) {
+    const m = getMondayOfISOWeek(weekStr), s = new Date(m); s.setDate(m.getDate() + 6);
+    return `Semaine ${Number(weekStr.split("-W")[1])} — du ${pad(m.getDate())}/${pad(m.getMonth() + 1)} au ${pad(s.getDate())}/${pad(s.getMonth() + 1)}/${s.getFullYear()}`;
+  }
+  const dayName = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" });
+
+  // ---------------------------------------------------------------- Calculs (identiques à la version d'origine et au logiciel)
+  function formatMinutes(totalMins) {
+    const sign = totalMins < 0 ? "-" : ""; const abs = Math.abs(Math.round(totalMins));
+    return `${sign}${Math.floor(abs / 60)}h${pad(abs % 60)}`;
+  }
+  function calculateShift(startStr, endStr, breakMins, type, applyNightMult = true) {
+    const [sh, sm] = startStr.split(":").map(Number); const [eh, em] = endStr.split(":").map(Number);
+    let start = sh * 60 + sm; let end = eh * 60 + em; if (end <= start) end += 1440;
+    let duration = end - start; let remBreak = Number(breakMins) || 0;
+    if (type === "Récupération") return { dayMins: 0, nightMins: 0, realMins: 0, countedMins: Math.max(0, duration - remBreak) };
+    let dayMins = 0, nightMins = 0;
+    for (let m = start; m < end; m++) { if (m % 1440 >= 1320 || m % 1440 < 360) nightMins++; else dayMins++; }
+    if (dayMins >= remBreak) dayMins -= remBreak; else { remBreak -= dayMins; dayMins = 0; nightMins = Math.max(0, nightMins - remBreak); }
+    const countedMins = applyNightMult ? (dayMins + nightMins * 2) : (dayMins + nightMins);
+    return { dayMins, nightMins, realMins: dayMins + nightMins, countedMins };
+  }
+  function getAllEnrichedShifts() {
+    const enriched = [];
+    Object.keys(allWeeksData).forEach(weekKey => {
+      const weekShifts = (allWeeksData[weekKey] || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      let runningCounted = 0;
+      weekShifts.forEach(s => {
+        const prev = runningCounted; runningCounted += (s.countedMins || 0);
+        const isNightMult = s.nightMult !== undefined ? s.nightMult : true;
+        let dailyOvertime = Math.max(0, (s.countedMins || 0) - DAY_BASE);
+        if (isNightMult && (s.nightMins || 0) > 0) dailyOvertime = Math.max(dailyOvertime, s.nightMins || 0);
+        let over = Math.max(Math.max(0, runningCounted - Math.max(WEEK_BASE, prev)), dailyOvertime);
+        if (s.type === "Récupération") over = 0;
+        enriched.push({ ...s, weekKey, nightMult: isNightMult, category: CATEGORIES.includes(s.category) ? s.category : "Autres",
+          showName: (s.showName || s.note || "").trim(), role: s.role || "Non défini", patch: s.patch || "",
+          overtimeMins: over, normalMins: Math.max(0, (s.countedMins || 0) - over) });
+      });
+    });
+    return enriched;
+  }
+
+  // ---------------------------------------------------------------- Interface générale
+  let toastTimer;
+  function toast(msg, bad = false) {
+    const t = $("toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : "");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), bad ? 6000 : 2800);
+  }
+  const themes = ["dark", "light", "regie"];
+  let currentTheme = localStorage.getItem("chrono_theme") || "dark";
+  function applyTheme() {
+    document.body.classList.remove("theme-dark", "theme-light", "theme-regie");
+    document.body.classList.add(`theme-${currentTheme}`);
+    $("theme-btn").textContent = { dark: "🌙 Sombre", light: "☀️ Clair", regie: "🔴 Régie" }[currentTheme];
+    document.querySelector('meta[name="theme-color"]').content = { dark: "#0b1020", light: "#f1f5f9", regie: "#000000" }[currentTheme];
+    if (!$("tab-stats").classList.contains("hidden")) updateVisualizations();
+  }
+  $("theme-btn").onclick = () => { currentTheme = themes[(themes.indexOf(currentTheme) + 1) % themes.length]; localStorage.setItem("chrono_theme", currentTheme); applyTheme(); };
+  applyTheme();
+
+  function updateNet() {
+    const on = navigator.onLine;
+    $("net").textContent = on ? "● en ligne" : "● hors ligne — synchronisation au retour du réseau";
+    $("net").style.color = on ? "var(--ok)" : "var(--warn)";
+  }
+  addEventListener("online", updateNet); addEventListener("offline", updateNet); updateNet();
+
+  function switchTab(tabId) {
+    ["dashboard", "stats", "data"].forEach(t => {
+      $(`tab-${t}`).classList.toggle("hidden", t !== tabId);
+      $(`tab-${t}`).style.display = t === tabId ? "flex" : "";
+    });
+    document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tabId));
+    if (tabId === "stats") updateVisualizations();
+  }
+  document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+  // ---------------------------------------------------------------- Comptes (identifiant + PIN)
+  async function sha256Hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  const pinHash = (user, pin) => sha256Hex(`temptaff:${user}:${pin}`);
+  async function checkPin(data, user, pin) {
+    if (data.pinHash) return data.pinHash === await pinHash(user, pin);
+    return data.pin !== undefined && String(data.pin) === pin;
+  }
+  function authError(msg) { $("auth-error").textContent = msg; $("auth-error").classList.remove("hidden"); }
+
+  async function handleAuth(mode) {
+    const username = $("auth-user").value.trim().toLowerCase(); const pin = $("auth-pin").value.trim();
+    $("auth-error").classList.add("hidden");
+    if (!username || !pin) return authError("Renseigne un identifiant et un code PIN.");
+    if (username.includes("/") || username.startsWith("__") || username === "." || username === "..") return authError("Identifiant invalide (pas de « / »).");
+    $("btn-login").disabled = $("btn-register").disabled = true;
+    try {
+      const snap = await getDoc(doc(db, "users", username));
+      if (mode === "register") {
+        if (snap.exists()) return authError("Existe déjà.");
+        await setDoc(doc(db, "users", username), { pin, createdAt: Date.now() });
+      } else if (!snap.exists() || !(await checkPin(snap.data(), username, pin))) {
+        return authError("Incorrect.");
+      }
+      currentUser = username; localStorage.setItem("chrono_user", username); $("auth-pin").value = ""; initApp();
+    } catch (e) {
+      console.error(e);
+      authError(e && e.code === "permission-denied" ? "Accès refusé par les règles Firebase." : "Erreur réseau.");
+    } finally {
+      $("btn-login").disabled = $("btn-register").disabled = false;
+    }
+  }
+  $("btn-login").onclick = () => handleAuth("login");
+  $("btn-register").onclick = () => handleAuth("register");
+
+  function logout() {
+    if (unsubscribeWeeks) unsubscribeWeeks(); if (unsubscribeRadar) unsubscribeRadar();
+    unsubscribeWeeks = unsubscribeRadar = null;
+    localStorage.removeItem("chrono_user"); currentUser = null; allWeeksData = {}; cancelEdit();
+    $("app-screen").classList.add("hidden"); $("auth-screen").classList.remove("hidden");
+  }
+  $("btn-logout").onclick = logout;
+
+  $("btn-secure-pin").onclick = async () => {
+    const pin = prompt("Confirme ton code PIN actuel :"); if (pin === null) return;
+    try {
+      const ref = doc(db, "users", currentUser); const snap = await getDoc(ref);
+      if (!snap.exists() || !(await checkPin(snap.data(), currentUser, pin.trim()))) return toast("PIN incorrect.", true);
+      const { pin: _old, ...rest } = snap.data();
+      await setDoc(ref, { ...rest, pinHash: await pinHash(currentUser, pin.trim()), securedAt: Date.now() });
+      toast("PIN sécurisé : il n'est plus stocké en clair.");
+    } catch (e) { console.error(e); toast("Impossible de modifier le compte.", true); }
+  };
+  $("btn-change-pin").onclick = async () => {
+    const oldPin = prompt("PIN actuel :"); if (oldPin === null) return;
+    const newPin = prompt("Nouveau PIN (4 à 8 caractères) :"); if (newPin === null) return;
+    if (newPin.trim().length < 4 || newPin.trim().length > 8) return toast("Le PIN doit faire 4 à 8 caractères.", true);
+    try {
+      const ref = doc(db, "users", currentUser); const snap = await getDoc(ref);
+      if (!snap.exists() || !(await checkPin(snap.data(), currentUser, oldPin.trim()))) return toast("PIN incorrect.", true);
+      const data = { ...snap.data() };
+      if (data.pinHash) data.pinHash = await pinHash(currentUser, newPin.trim()); else data.pin = newPin.trim();
+      await setDoc(ref, data); toast("PIN modifié.");
+    } catch (e) { console.error(e); toast("Impossible de modifier le PIN.", true); }
+  };
+
+  // ---------------------------------------------------------------- Radar & synchronisation
+  async function publishRadarStatus() {
+    if (!currentUser) return;
+    const today = todayISO(); let todayShift = null;
+    Object.values(allWeeksData).forEach(week => { const shift = week.find(s => s.date === today); if (shift) todayShift = shift; });
+    const status = todayShift ? (todayShift.type === "Récupération" ? "En Repos" : `Sur : ${todayShift.showName || todayShift.category}`) : "En attente / Off";
+    try { await setDoc(doc(db, "radar", currentUser), { user: currentUser, status, timestamp: Date.now() }); } catch (e) { console.warn(e); }
+  }
+  function subscribeRadar() {
+    unsubscribeRadar = onSnapshot(collection(db, "radar"), (snap) => {
+      const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+      const items = [];
+      snap.forEach(d => items.push(d.data()));
+      items.sort((a, b) => (b.user === currentUser) - (a.user === currentUser) || String(a.user).localeCompare(String(b.user)));
+      $("radar-list").innerHTML = items.map(data => {
+        const on = String(data.status || "").includes("Sur :"), stale = (data.timestamp || 0) < startOfDay.getTime();
+        return `<div class="who ${on && !stale ? "on" : ""} ${stale ? "stale" : ""}" title="${stale ? "Pas de mise à jour aujourd'hui" : ""}">${data.user === currentUser ? "👤" : "👥"} <span style="text-transform:capitalize">${esc(data.user)}</span> : ${esc(stale ? "Hors ligne" : data.status)}</div>`;
+      }).join("") || `<span class="small faint">Aucun membre détecté.</span>`;
+    }, () => { $("radar-list").innerHTML = `<span class="small faint">Radar indisponible.</span>`; });
+  }
+  function subscribeAllUserWeeks() {
+    unsubscribeWeeks = onSnapshot(collection(db, "users", currentUser, "weeks"), (querySnap) => {
+      allWeeksData = {}; querySnap.forEach(d => { allWeeksData[d.id] = d.data().shifts || []; });
+      renderCurrentWeek(); updateGlobalAccount(); publishRadarStatus(); updateShowSuggestions();
+      if (!$("tab-stats").classList.contains("hidden")) updateVisualizations();
+    }, (e) => { console.error(e); toast("Lecture impossible : " + (e.code || "erreur réseau"), true); });
+  }
+
+  // ---------------------------------------------------------------- Saisie
+  function toggleNightMultiplier() {
+    const recup = $("shift-type").value === "Récupération";
+    if (recup) $("shift-night-mult").value = "false";
+    $("shift-night-mult").disabled = recup;
+    updatePreview();
+  }
+  function updatePreview() {
+    const c = calculateShift($("shift-start").value || "00:00", $("shift-end").value || "00:00", Number($("shift-break").value) || 0, $("shift-type").value, $("shift-night-mult").value === "true");
+    $("form-preview").textContent = `${formatMinutes(c.countedMins)} comptées${c.nightMins ? ` • nuit ${formatMinutes(c.nightMins)}` : ""}`;
+  }
+  $("shift-type").onchange = toggleNightMultiplier;
+  ["shift-night-mult", "shift-start", "shift-end", "shift-break"].forEach(id => $(id).addEventListener("input", updatePreview));
+
+  async function saveShift() {
+    const date = $("shift-date").value, type = $("shift-type").value, applyNightMult = type !== "Récupération" && $("shift-night-mult").value === "true",
+      start = $("shift-start").value, end = $("shift-end").value, breakMins = Number($("shift-break").value) || 0,
+      category = $("shift-category").value, role = $("shift-role").value, showName = $("shift-show").value.trim(), patch = $("shift-patch").value.trim();
+    if (!date || !start || !end) return toast("Renseigne la date, le début et la fin.", true);
+    const targetWeek = getISOWeekFromDate(date);
+    const calc = calculateShift(start, end, breakMins, type, applyNightMult);
+    const id = editing ? editing.id : Date.now().toString();
+    const entry = { id, date, type, nightMult: applyNightMult, start, end, breakMins, category, role, showName, patch, note: showName, ...calc };
+    $("btn-save").disabled = true;
+    try {
+      if (editing && editing.week !== targetWeek) {
+        const oldRef = doc(db, "users", currentUser, "weeks", editing.week); const oldSnap = await getDoc(oldRef);
+        if (oldSnap.exists()) await setDoc(oldRef, { shifts: (oldSnap.data().shifts || []).filter(x => x.id !== id) });
+      }
+      const weekRef = doc(db, "users", currentUser, "weeks", targetWeek);
+      const snap = await getDoc(weekRef); const shifts = snap.exists() ? (snap.data().shifts || []) : [];
+      const idx = shifts.findIndex(x => x.id === id);
+      if (idx >= 0) {
+        const { id: _i, date: _d, type: _t, nightMult: _n, start: _s, end: _e, breakMins: _b, category: _c, role: _r, showName: _sh, patch: _p, note: _no, dayMins: _dm, nightMins: _nm, realMins: _rm, countedMins: _cm, ...extra } = shifts[idx];
+        shifts[idx] = { ...extra, ...entry };
+      } else shifts.push(entry);
+      await setDoc(weekRef, { shifts });
+      toast(editing ? "Entrée modifiée." : "Entrée enregistrée.");
+      $("week-picker").value = targetWeek; cancelEdit(); renderCurrentWeek();
+    } catch (e) { console.error(e); toast("Enregistrement impossible : " + (e.code || "erreur réseau"), true); }
+    finally { $("btn-save").disabled = false; }
+  }
+  $("btn-save").onclick = saveShift;
+
+  function startEdit(week, id) {
+    const s = (allWeeksData[week] || []).find(x => x.id === id); if (!s) return;
+    editing = { week, id };
+    $("shift-date").value = s.date; $("shift-type").value = s.type === "Récupération" ? "Récupération" : "Travail";
+    $("shift-night-mult").value = (s.nightMult !== undefined ? s.nightMult : true) ? "true" : "false";
+    $("shift-start").value = s.start; $("shift-end").value = s.end; $("shift-break").value = s.breakMins ?? 0;
+    $("shift-category").value = CATEGORIES.includes(s.category) ? s.category : "Autres";
+    $("shift-role").value = ROLE_EMOJI[s.role] ? s.role : "Polyvalent";
+    $("shift-show").value = s.showName || s.note || ""; $("shift-patch").value = s.patch || "";
+    toggleNightMultiplier();
+    $("form-title").textContent = `Modifier l'entrée du ${s.date}`; $("btn-save").textContent = "Enregistrer les modifications";
+    $("btn-cancel-edit").classList.remove("hidden");
+    renderCurrentWeek();
+    $("form-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function duplicateShift(week, id) {
+    const s = (allWeeksData[week] || []).find(x => x.id === id); if (!s) return;
+    cancelEdit(); startEdit(week, id); editing = null;
+    const next = new Date(s.date + "T12:00:00"); next.setDate(next.getDate() + 1); $("shift-date").value = localISO(next);
+    $("form-title").textContent = "Dupliquer une entrée"; $("btn-save").textContent = "Enregistrer cette entrée";
+    $("btn-cancel-edit").classList.remove("hidden");
+  }
+  function cancelEdit() {
+    editing = null; $("form-title").textContent = "Ajouter une entrée"; $("btn-save").textContent = "Enregistrer cette entrée";
+    $("btn-cancel-edit").classList.add("hidden"); $("shift-show").value = ""; $("shift-patch").value = "";
+    if (currentUser) renderCurrentWeek();
+  }
+  $("btn-cancel-edit").onclick = cancelEdit;
+
+  async function deleteShift(wk, id) {
+    if (!confirm("Supprimer cette entrée ?")) return;
+    try {
+      const r = doc(db, "users", currentUser, "weeks", wk); const s = await getDoc(r);
+      if (s.exists()) await setDoc(r, { shifts: (s.data().shifts || []).filter(x => x.id !== id) });
+      if (editing && editing.id === id) cancelEdit();
+      toast("Entrée supprimée.");
+    } catch (e) { console.error(e); toast("Suppression impossible.", true); }
+  }
+
+  $("shifts-list").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-act]"); if (!b) return;
+    const { act, week, id } = b.dataset;
+    if (act === "edit") startEdit(week, id); else if (act === "dup") duplicateShift(week, id); else if (act === "del") deleteShift(week, id);
+  });
+
+  // ---------------------------------------------------------------- Semaine
+  $("week-picker").onchange = () => renderCurrentWeek();
+  $("week-prev").onclick = () => { $("week-picker").value = shiftWeek($("week-picker").value || getISOWeekFromDate(todayISO()), -1); renderCurrentWeek(); };
+  $("week-next").onclick = () => { $("week-picker").value = shiftWeek($("week-picker").value || getISOWeekFromDate(todayISO()), 1); renderCurrentWeek(); };
+  $("week-today").onclick = () => { $("week-picker").value = getISOWeekFromDate(todayISO()); renderCurrentWeek(); };
+
+  function renderCurrentWeek() {
+    const week = $("week-picker").value || getISOWeekFromDate(todayISO());
+    $("week-label").textContent = /^\d{4}-W\d{2}$/.test(week) ? weekLabel(week) : "";
+    const shifts = (allWeeksData[week] || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    let tR = 0, tN = 0, tC = 0;
+    $("shifts-list").innerHTML = shifts.length === 0 ? `<p class="faint" style="text-align:center; padding:20px 0; margin:0;">Aucun service sur ${esc(week)}.</p>` :
+      shifts.map(s => {
+        tR += s.realMins || 0; tN += s.nightMins || 0; tC += s.countedMins || 0;
+        const cat = CATEGORIES.includes(s.category) ? s.category : "Autres", col = CATEGORY_COLORS[cat];
+        const recup = s.type === "Récupération", mult = s.nightMult !== undefined ? s.nightMult : true, show = s.showName || s.note || "";
+        const isEditing = editing && editing.id === s.id;
+        return `<div class="shift ${recup ? "recup" : ""} ${isEditing ? "editing" : ""}">
+          <div class="grow" style="min-width:0;">
+            <div class="row" style="gap:8px;">
+              <b style="color:var(--strong); text-transform:capitalize;">${esc(dayName(s.date))}</b>
+              <span class="small" style="color:var(--accent2); font-weight:600;">${esc(s.start)} → ${esc(s.end)}</span>
+              ${recup ? `<span class="tag" style="color:var(--ok); background:color-mix(in srgb, var(--ok) 15%, transparent);">Repos</span>`
+                      : `<span class="tag" style="color:var(--strong); background:${col}33; border:1px solid ${col}88;">${esc(cat.replace("Spectacle ", ""))}</span>`}
+              <span class="small muted">${esc((ROLE_EMOJI[s.role] || "") + " " + (s.role || "Poste"))}</span>
+              ${show ? `<span class="show">🎭 ${esc(show)}</span>` : ""}
+            </div>
+            <div class="tiny muted" style="margin-top:4px;">Pause : ${esc(s.breakMins)} min ${s.nightMins > 0 ? `• <span style="color:${mult ? "var(--night)" : "var(--accent2)"}">Nuit : ${formatMinutes(s.nightMins)} ${mult ? "(x2)" : "(x1)"}</span>` : ""}</div>
+            ${s.patch ? `<div class="patch">📝 ${esc(s.patch)}</div>` : ""}
+          </div>
+          <div class="row" style="justify-content:flex-end; gap:4px; flex-wrap:nowrap;">
+            <div style="margin-right:6px;"><div class="counted">${formatMinutes(s.countedMins || 0)}</div><div class="tiny faint" style="text-align:right;">Réel : ${formatMinutes(s.realMins || 0)}</div></div>
+            <button class="btn ghost" title="Modifier" data-act="edit" data-week="${esc(week)}" data-id="${esc(s.id)}">✏️</button>
+            <button class="btn ghost" title="Dupliquer au lendemain" data-act="dup" data-week="${esc(week)}" data-id="${esc(s.id)}">⧉</button>
+            <button class="btn ghost" title="Supprimer" data-act="del" data-week="${esc(week)}" data-id="${esc(s.id)}">✕</button>
+          </div>
+        </div>`;
+      }).join("");
+    const bal = tC - WEEK_BASE;
+    $("stat-counted").textContent = formatMinutes(tC); $("stat-real").textContent = formatMinutes(tR); $("stat-night").textContent = formatMinutes(tN);
+    $("stat-balance").textContent = (bal >= 0 ? "+" : "") + formatMinutes(bal); $("stat-balance").style.color = bal >= 0 ? "var(--ok)" : "var(--warn)";
+  }
+
+  function updateShowSuggestions() {
+    const names = new Set(); Object.values(allWeeksData).flat().forEach(s => { const n = (s.showName || s.note || "").trim(); if (n) names.add(n); });
+    $("shows-datalist").innerHTML = [...names].sort().map(n => `<option value="${esc(n)}">`).join("");
+  }
+
+  // ---------------------------------------------------------------- Solde global & salaire
+  $("hourly-rate").value = localStorage.getItem("chrono_rate") || "0";
+  function calculateSalary() {
+    const rate = parseFloat($("hourly-rate").value) || 0; localStorage.setItem("chrono_rate", rate);
+    $("salary-estimation").textContent = `${(Math.max(0, globalBalanceMinsForSalary / 60) * rate).toFixed(2)} €`;
+  }
+  $("hourly-rate").oninput = calculateSalary;
+  function updateGlobalAccount() {
+    let absCount = 0, wks = 0;
+    Object.keys(allWeeksData).forEach(k => { if (allWeeksData[k] && allWeeksData[k].length > 0) { wks++; allWeeksData[k].forEach(s => absCount += (s.countedMins || 0)); } });
+    globalBalanceMinsForSalary = absCount - wks * WEEK_BASE;
+    const pos = globalBalanceMinsForSalary >= 0;
+    $("global-overtime-value").textContent = formatMinutes(globalBalanceMinsForSalary);
+    $("global-overtime-value").style.color = pos ? "var(--ok)" : "var(--bad)";
+    $("global-overtime-label").textContent = pos ? "À récupérer" : "Déficit";
+    $("global-overtime-label").className = "pill " + (pos ? "ok" : "bad");
+    calculateSalary();
+  }
+
+  // ---------------------------------------------------------------- Exports
+  function generatePDF() {
+    if (filteredShiftsForExport.length === 0) return toast("Aucune donnée pour générer le PDF.", true);
+    const periodText = { "1W": "Semaine", "1M": "Mois", "1Y": "Année", "5Y": "Période complète" }[currentChartPeriod];
+    let tCompte = 0, tSupp = 0;
+    const rows = filteredShiftsForExport.filter(s => (s.overtimeMins || 0) > 0).map(s => {
+      tCompte += s.countedMins || 0; tSupp += s.overtimeMins || 0;
+      const spect = s.showName ? `${esc(s.showName)} (${esc(s.category)})` : esc(s.category);
+      return `<tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">${esc(s.date)}</td><td style="padding:8px;">${esc(s.start)} - ${esc(s.end)}</td><td style="padding:8px;">${s.type === "Récupération" ? "<i>Repos</i>" : spect}</td><td style="padding:8px;">${esc(s.role || "-")}</td><td style="padding:8px; text-align:right;">${formatMinutes(s.countedMins)}</td><td style="padding:8px; text-align:right; font-weight:bold; color:#d97706;">+ ${formatMinutes(s.overtimeMins)}</td></tr>`;
+    }).join("") || `<tr><td colspan="6" style="padding:20px; text-align:center; color:#64748b; font-style:italic;">Aucune heure supplémentaire.</td></tr>`;
+    $("print-area").innerHTML = `<div style="max-width:800px; margin:0 auto; font-family:sans-serif;">
+      <div style="border-bottom:2px solid #333; padding-bottom:10px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:flex-end;">
+        <div><h1 style="margin:0; font-size:22px; color:#1e1b4b;">RELEVÉ DES HEURES SUPPLÉMENTAIRES</h1><p style="margin:5px 0 0; font-size:14px; color:#475569;">Technicien : <b style="text-transform:capitalize;">${esc(currentUser)}</b></p></div>
+        <div style="text-align:right;"><p style="margin:0; font-size:12px; color:#64748b;">Généré par TempTaff le ${new Date().toLocaleDateString("fr-FR")}</p><p style="margin:2px 0 0; font-size:14px; font-weight:bold;">Période : ${periodText}</p></div>
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:30px;">
+        <thead><tr style="background:#f1f5f9; color:#334155; border-bottom:2px solid #cbd5e1;"><th style="padding:8px; text-align:left;">Date</th><th style="padding:8px; text-align:left;">Horaires</th><th style="padding:8px; text-align:left;">Spectacle / Catégorie</th><th style="padding:8px; text-align:left;">Poste</th><th style="padding:8px; text-align:right;">Total Compté</th><th style="padding:8px; text-align:right; color:#d97706;">Heures Supp</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr style="background:#fffbeb; font-weight:bold; font-size:14px; border-top:2px solid #fcd34d;"><td colspan="4" style="padding:10px; text-align:right; color:#92400e;">TOTAL DES HEURES SUPP (Période)</td><td style="padding:10px; text-align:right;">${formatMinutes(tCompte)}</td><td style="padding:10px; text-align:right; color:#d97706;">+ ${formatMinutes(tSupp)}</td></tr></tfoot>
+      </table>
+      <div style="margin-top:50px; display:flex; justify-content:space-between;"><div style="border-top:1px solid #94a3b8; width:40%; padding-top:10px; text-align:center; color:#475569;">Signature Employé</div><div style="border-top:1px solid #94a3b8; width:40%; padding-top:10px; text-align:center; color:#475569;">Signature Direction</div></div>
+    </div>`;
+    window.print();
+  }
+  function download(name, content, type) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function exportToExcel() {
+    if (filteredShiftsForExport.length === 0) return toast("Aucune donnée sur cette période.", true);
+    let csv = "﻿Date;Semaine;Type;Poste;Catégorie;Spectacle;Début;Fin;Pause (min);Heures Réelles;Heures Nuit (Majoration);Total Compté (Format H);Total Compté (Décimal Excel);Heures Supp (Décimal);Patch & Notes\n";
+    filteredShiftsForExport.forEach(s => {
+      csv += `${s.date};${s.weekKey};${s.type};${s.role || ""};${s.category || ""};${(s.showName || "").replace(/;/g, ",")};${s.start};${s.end};${s.breakMins};${formatMinutes(s.realMins)};${formatMinutes(s.nightMins)} ${(s.nightMult !== false) ? "(x2)" : "(x1)"};${formatMinutes(s.countedMins)};${((s.countedMins || 0) / 60).toFixed(2).replace(".", ",")};${((s.overtimeMins || 0) / 60).toFixed(2).replace(".", ",")};${(s.patch || "").replace(/[\r\n;]/g, " ")}\n`;
+    });
+    download(`TempTaff_Spectacle_${currentUser}_${todayISO()}.csv`, csv, "text/csv;charset=utf-8;");
+  }
+  $("btn-pdf").onclick = generatePDF; $("btn-csv").onclick = exportToExcel;
+
+  $("btn-export-json").onclick = () => {
+    const data = { format: "temptaff-export", version: 1, user: currentUser, exportedAt: new Date().toISOString(), weeks: allWeeksData };
+    download(`TempTaff_${currentUser}_${todayISO()}.json`, JSON.stringify(data, null, 2), "application/json");
+  };
+  $("import-file").onchange = async (ev) => {
+    const file = ev.target.files[0]; ev.target.value = ""; if (!file) return;
+    try {
+      const root = JSON.parse(await file.text());
+      if (!root || typeof root.weeks !== "object") return toast("Ce fichier n'est pas une sauvegarde TempTaff.", true);
+      if (root.user && root.user !== currentUser && !confirm(`Ce fichier vient du compte « ${root.user} ». L'importer dans « ${currentUser} » ?`)) return;
+      const known = new Set(Object.values(allWeeksData).flat().map(s => String(s.id)));
+      let added = 0;
+      for (const [week, value] of Object.entries(root.weeks)) {
+        if (!/^\d{4}-W\d{2}$/.test(week)) continue;
+        const incoming = (Array.isArray(value) ? value : (value && value.shifts) || []).filter(s => s && s.date && !known.has(String(s.id)));
+        if (incoming.length === 0) continue;
+        const ref = doc(db, "users", currentUser, "weeks", week); const snap = await getDoc(ref);
+        await setDoc(ref, { shifts: [...(snap.exists() ? snap.data().shifts || [] : []), ...incoming] });
+        incoming.forEach(s => known.add(String(s.id))); added += incoming.length;
+      }
+      toast(`${added} entrée(s) importée(s).`);
+    } catch (e) { console.error(e); toast("Import impossible : fichier illisible ou erreur réseau.", true); }
+  };
+
+  // ---------------------------------------------------------------- Statistiques
+  document.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { currentChartPeriod = b.dataset.period; updateVisualizations(); });
+  document.querySelectorAll("[data-rank]").forEach(b => b.onclick = () => { currentRankingSort = b.dataset.rank; updateVisualizations(); });
+
+  function updateVisualizations() {
+    document.querySelectorAll("[data-period]").forEach(b => b.classList.toggle("on", b.dataset.period === currentChartPeriod));
+    document.querySelectorAll("[data-rank]").forEach(b => { b.classList.toggle("on", b.dataset.rank === currentRankingSort); b.classList.toggle("amber", b.dataset.rank === "overtime"); });
+    const allShifts = getAllEnrichedShifts(), dRef = new Date();
+    const labels = [], nSer = [], oSer = [];
+    const bucket = (sft) => { nSer.push(+(sft.reduce((a, s) => a + s.normalMins, 0) / 60).toFixed(2)); oSer.push(+(sft.reduce((a, s) => a + s.overtimeMins, 0) / 60).toFixed(2)); };
+    if (currentChartPeriod === "1W") {
+      const dNames = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"], mon = getMondayOfISOWeek(getISOWeekFromDate(dRef)), wDates = [];
+      for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); const iso = localISO(d); wDates.push(iso); labels.push(`${dNames[i]} ${iso.slice(8, 10)}`); }
+      filteredShiftsForExport = allShifts.filter(s => wDates.includes(s.date));
+      wDates.forEach(d => bucket(filteredShiftsForExport.filter(s => s.date === d)));
+    } else if (currentChartPeriod === "1M") {
+      const year = dRef.getFullYear(), month = dRef.getMonth(), days = new Date(year, month + 1, 0).getDate(), prefix = `${year}-${pad(month + 1)}-`;
+      filteredShiftsForExport = allShifts.filter(s => String(s.date).startsWith(prefix));
+      for (let i = 1; i <= days; i++) { labels.push(`${pad(i)}/${pad(month + 1)}`); bucket(filteredShiftsForExport.filter(s => s.date === prefix + pad(i))); }
+    } else if (currentChartPeriod === "1Y") {
+      const mN = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"], mK = [];
+      for (let i = 11; i >= 0; i--) { const d = new Date(dRef.getFullYear(), dRef.getMonth() - i, 1); mK.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); labels.push(`${mN[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`); }
+      filteredShiftsForExport = allShifts.filter(s => s.date.slice(0, 7) >= mK[0] && s.date.slice(0, 7) <= mK[11]);
+      mK.forEach(ym => bucket(filteredShiftsForExport.filter(s => s.date.slice(0, 7) === ym)));
+    } else {
+      const yrs = []; for (let y = dRef.getFullYear() - 4; y <= dRef.getFullYear(); y++) { yrs.push(String(y)); labels.push(String(y)); }
+      filteredShiftsForExport = allShifts.filter(s => yrs.includes(s.date.slice(0, 4)));
+      yrs.forEach(y => bucket(filteredShiftsForExport.filter(s => s.date.slice(0, 4) === y)));
+    }
+    $("period-total-badge").textContent = `Total période : ${formatMinutes(filteredShiftsForExport.reduce((a, s) => a + (s.countedMins || 0), 0))}`;
+
+    const css = getComputedStyle(document.body), tick = css.getPropertyValue("--muted").trim(), grid = css.getPropertyValue("--border").trim();
+    if (typeof Chart !== "undefined") {
+      if (barChartInstance) barChartInstance.destroy();
+      barChartInstance = new Chart($("hoursBarChart"), { type: "bar",
+        data: { labels, datasets: [{ label: "Heures normales", data: nSer, backgroundColor: "#6366f1", borderRadius: 4 }, { label: "Heures supp/nuit", data: oSer, backgroundColor: "#f59e0b", borderRadius: 4 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tick } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label} : ${formatMinutes(c.parsed.y * 60)}` } } },
+          scales: { x: { stacked: true, ticks: { color: tick }, grid: { color: grid } }, y: { stacked: true, ticks: { color: tick, callback: (v) => v + "h" }, grid: { color: grid } } } } });
+    }
+    if (pieChartInstance) { pieChartInstance.destroy(); pieChartInstance = null; }
+    const catOv = {}; CATEGORIES.forEach(c => catOv[c] = 0); let tOv = 0;
+    filteredShiftsForExport.forEach(s => { if (s.type !== "Récupération") { catOv[s.category] += s.overtimeMins || 0; tOv += s.overtimeMins || 0; } });
+    if (tOv === 0) { $("pie-empty-state").classList.remove("hidden"); $("pie-legend-details").innerHTML = ""; }
+    else {
+      $("pie-empty-state").classList.add("hidden"); const act = CATEGORIES.filter(c => catOv[c] > 0);
+      if (typeof Chart !== "undefined")
+        pieChartInstance = new Chart($("overtimePieChart"), { type: "doughnut", data: { labels: act, datasets: [{ data: act.map(c => catOv[c]), backgroundColor: act.map(c => CATEGORY_COLORS[c]), borderWidth: 2, borderColor: "transparent" }] },
+          options: { cutout: "65%", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.label} : ${formatMinutes(c.parsed)}` } } } } });
+      $("pie-legend-details").innerHTML = act.map(c => `<div class="row between" style="background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:4px 8px;"><span><span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${CATEGORY_COLORS[c]}; margin-right:6px;"></span>${esc(c)}</span><b style="color:var(--warn)">${((catOv[c] / tOv) * 100).toFixed(1)}%</b></div>`).join("");
+    }
+
+    const shows = {};
+    filteredShiftsForExport.forEach(s => {
+      const nm = (s.showName || "").trim(); if (!nm || s.type === "Récupération") return; const k = nm.toLowerCase();
+      if (!shows[k]) shows[k] = { name: nm, cat: s.category || "Autres", ct: 0, ov: 0, count: 0 };
+      shows[k].ct += s.countedMins || 0; shows[k].ov += s.overtimeMins || 0; shows[k].count++;
+    });
+    const shArr = Object.values(shows).sort((a, b) => currentRankingSort === "total" ? b.ct - a.ct : b.ov - a.ov);
+    $("shows-ranking-list").innerHTML = shArr.length === 0 ? `<p class="small faint" style="text-align:center; margin:8px 0;">Aucun spectacle.</p>` :
+      shArr.map((it, i) => `<div class="rank"><div class="row"><b style="width:28px;">${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "#" + (i + 1)}</b><div><b style="color:var(--strong)">${esc(it.name)}</b><div class="tiny muted"><span style="color:${CATEGORY_COLORS[it.cat] || "#64748b"}">●</span> ${esc(it.cat)} • ${it.count} service(s)</div></div></div>
+        <div class="row" style="gap:16px; text-align:right;"><div><div class="tiny muted">Total</div><b style="color:var(--accent2)">${formatMinutes(it.ct)}</b></div><div><div class="tiny muted">Supp</div><b style="color:var(--warn)">${formatMinutes(it.ov)}</b></div></div></div>`).join("");
+  }
+
+  // ---------------------------------------------------------------- Démarrage
+  function initApp() {
+    $("auth-screen").classList.add("hidden"); $("app-screen").classList.remove("hidden");
+    $("display-user").textContent = currentUser;
+    const today = todayISO(); $("shift-date").value = today; $("week-picker").value = getISOWeekFromDate(today);
+    toggleNightMultiplier(); renderCurrentWeek(); updateGlobalAccount();
+    subscribeAllUserWeeks(); subscribeRadar();
+  }
+  if (currentUser) initApp();
+
+  // Accès pour les tests automatisés (aucune donnée sensible).
+  window.__temptaff = { calculateShift, getISOWeekFromDate, getMondayOfISOWeek, formatMinutes, getAllEnrichedShifts, setWeeks: (w) => { allWeeksData = w; } };
+</script>
+</body>
+</html>
