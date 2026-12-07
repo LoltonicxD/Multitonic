@@ -1,5 +1,8 @@
 #include "tools/studio/StudioSettings.h"
 
+#include "core/SecretStore.h"
+#include "tools/studio/OutputArgs.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QSettings>
@@ -87,7 +90,16 @@ QVariantMap StudioSettings::toMap() const
                               {"key", stream.key},           {"useAuth", stream.useAuth},
                               {"username", stream.username}, {"password", stream.password},
                               {"video", stream.video.toMap()}, {"audioBitrate", stream.audioBitrate},
-                              {"audioTrack", stream.audioTrack}};
+                              {"audioTrack", stream.audioTrack},
+                              {"primaryEnabled", stream.primaryEnabled}};
+    {
+        QVariantList dests;
+        for (const StreamDestination &d : stream.extraDestinations)
+            dests.append(d.toMap());
+        auto st = m["stream"].toMap();
+        st["destinations"] = dests;
+        m["stream"] = st;
+    }
     m["record"] = QVariantMap{{"folder", record.folder},
                               {"format", record.format},
                               {"pattern", record.filenamePattern},
@@ -145,6 +157,12 @@ StudioSettings StudioSettings::fromMap(const QVariantMap &m)
         s.stream.video = EncoderSettings::fromMap(st.value("video").toMap());
     s.stream.audioBitrate = get(st, "audioBitrate", s.stream.audioBitrate);
     s.stream.audioTrack = qBound(1, get(st, "audioTrack", s.stream.audioTrack), kAudioTracks);
+    s.stream.primaryEnabled = get(st, "primaryEnabled", s.stream.primaryEnabled);
+    // Clés éventuellement chiffrées par save() (sans effet sur une valeur en clair).
+    s.stream.key = secrets::unprotect(s.stream.key);
+    s.stream.password = secrets::unprotect(s.stream.password);
+    for (const QVariant &d : st.value("destinations").toList())
+        s.stream.extraDestinations.append(StreamDestination::fromMap(d.toMap()));
 
     const QVariantMap r = m.value("record").toMap();
     s.record.folder = get(r, "folder", s.record.folder);
@@ -219,7 +237,77 @@ StudioSettings StudioSettings::load()
 
 void StudioSettings::save() const
 {
-    QSettings().setValue(kKey, toMap());
+    // Clés de flux et mots de passe chiffrés sur le disque (DPAPI sous Windows).
+    QVariantMap m = toMap();
+    QVariantMap st = m.value("stream").toMap();
+    st["key"] = secrets::protect(stream.key);
+    st["password"] = secrets::protect(stream.password);
+    QVariantList dests;
+    for (const StreamDestination &d : stream.extraDestinations) {
+        QVariantMap dm = d.toMap();
+        dm["key"] = secrets::protect(d.key);
+        dm["password"] = secrets::protect(d.password);
+        dests.append(dm);
+    }
+    st["destinations"] = dests;
+    m["stream"] = st;
+    QSettings().setValue(kKey, m);
+}
+
+// ---------------------------------------------------------------------------
+
+QString StreamDestination::displayName() const
+{
+    if (!name.trimmed().isEmpty())
+        return name.trimmed();
+    if (const StreamService *svc = findService(service))
+        return svc->name;
+    return service;
+}
+
+QVariantMap StreamDestination::toMap() const
+{
+    return {{"name", name},       {"enabled", enabled},   {"service", service},
+            {"server", server},   {"key", key},           {"useAuth", useAuth},
+            {"username", username}, {"password", password}};
+}
+
+StreamDestination StreamDestination::fromMap(const QVariantMap &m)
+{
+    StreamDestination d;
+    d.name = get(m, "name", d.name);
+    d.enabled = get(m, "enabled", d.enabled);
+    d.service = get(m, "service", d.service);
+    d.server = get(m, "server", d.server);
+    d.key = secrets::unprotect(get(m, "key", d.key));
+    d.useAuth = get(m, "useAuth", d.useAuth);
+    d.username = get(m, "username", d.username);
+    d.password = secrets::unprotect(get(m, "password", d.password));
+    return d;
+}
+
+StreamDestination StreamSettings::primary() const
+{
+    StreamDestination d;
+    d.enabled = primaryEnabled;
+    d.service = service;
+    d.server = server;
+    d.key = key;
+    d.useAuth = useAuth;
+    d.username = username;
+    d.password = password;
+    return d;
+}
+
+QList<StreamDestination> StreamSettings::activeDestinations() const
+{
+    QList<StreamDestination> out;
+    if (primaryEnabled)
+        out.append(primary());
+    for (const StreamDestination &d : extraDestinations)
+        if (d.enabled)
+            out.append(d);
+    return out;
 }
 
 QList<HotkeyAction> hotkeyActions()

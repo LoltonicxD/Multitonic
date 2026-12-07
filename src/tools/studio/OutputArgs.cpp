@@ -249,7 +249,7 @@ const StreamService *findService(const QString &id)
 
 namespace {
 
-QString composeUrl(const StreamSettings &stream, const QString &key)
+QString composeUrl(const StreamDestination &stream, const QString &key)
 {
     QString server = stream.server.trimmed();
     if (server.isEmpty()) {
@@ -277,19 +277,70 @@ QString composeUrl(const StreamSettings &stream, const QString &key)
     return url;
 }
 
+bool isSrt(const QString &url)
+{
+    return url.startsWith(QLatin1String("srt://"), Qt::CaseInsensitive);
+}
+
 } // namespace
+
+QString destinationUrl(const StreamDestination &d)
+{
+    return composeUrl(d, d.key.trimmed());
+}
+
+QString maskedDestinationUrl(const StreamDestination &d)
+{
+    StreamDestination s = d;
+    s.password = s.password.isEmpty() ? QString() : QStringLiteral("****");
+    const QString key = d.key.trimmed();
+    return composeUrl(s, key.isEmpty() ? QString() : key.left(3) + QStringLiteral("••••••"));
+}
 
 QString streamUrl(const StreamSettings &stream)
 {
-    return composeUrl(stream, stream.key.trimmed());
+    return destinationUrl(stream.primary());
 }
 
 QString maskedStreamUrl(const StreamSettings &stream)
 {
-    StreamSettings s = stream;
-    s.password = s.password.isEmpty() ? QString() : QStringLiteral("****");
-    const QString key = stream.key.trimmed();
-    return composeUrl(s, key.isEmpty() ? QString() : key.left(3) + QStringLiteral("••••••"));
+    return maskedDestinationUrl(stream.primary());
+}
+
+QString checkDestination(const StreamDestination &d)
+{
+    const QString url = destinationUrl(d);
+    if (url.isEmpty())
+        return QObject::tr("%1 : aucun serveur de diffusion, renseignez-le dans Paramètres ▸ Diffusion.")
+            .arg(d.displayName());
+    const bool needsKey = !isSrt(url) && d.service != QLatin1String("custom");
+    if (needsKey && d.key.trimmed().isEmpty() && !d.server.contains(QLatin1String("{stream_key}")))
+        return QObject::tr("%1 : clé de flux manquante, collez-la dans Paramètres ▸ Diffusion.").arg(d.displayName());
+    return {};
+}
+
+int parseTeeFailure(const QString &line, QString *reason)
+{
+    static const QRegularExpression re(QStringLiteral("Slave muxer #(\\d+) failed(?::\\s*(.*?))?(?:, continuing with|, aborting|\\.?\\s*$)"));
+    const QRegularExpressionMatch m = re.match(line);
+    if (!m.hasMatch())
+        return -1;
+    if (reason)
+        *reason = m.captured(2).trimmed();
+    return m.captured(1).toInt();
+}
+
+QString teeEscape(const QString &url)
+{
+    // Le muxer « tee » découpe sa liste avec av_get_token : « \ », « ' » et « | » doivent être échappés.
+    QString out;
+    out.reserve(url.size() + 8);
+    for (const QChar c : url) {
+        if (c == QLatin1Char('\\') || c == QLatin1Char('\'') || c == QLatin1Char('|'))
+            out += QLatin1Char('\\');
+        out += c;
+    }
+    return out;
 }
 
 QList<StreamServer> parseTwitchIngests(const QByteArray &json)
@@ -560,24 +611,38 @@ OutputPlan planStream(const StudioSettings &s, const QString &audioInputUrl)
 {
     OutputPlan p;
     p.kind = OutputKind::Stream;
-    const QString url = streamUrl(s.stream);
-    p.target = url;
-    p.displayTarget = maskedStreamUrl(s.stream);
-    if (url.isEmpty()) {
-        p.error = QObject::tr("Aucun serveur de diffusion : renseignez-le dans Paramètres ▸ Diffusion.");
+    const QList<StreamDestination> dests = s.stream.activeDestinations();
+    if (dests.isEmpty()) {
+        p.error = QObject::tr("Aucune destination de diffusion activée : cochez-en au moins une dans "
+                              "Paramètres ▸ Diffusion.");
         return p;
     }
-    const bool srt = url.startsWith(QLatin1String("srt://"), Qt::CaseInsensitive);
-    const bool needsKey = !srt && !(s.stream.service == QLatin1String("custom"));
-    if (needsKey && s.stream.key.trimmed().isEmpty() && !s.stream.server.contains(QLatin1String("{stream_key}"))) {
-        p.error = QObject::tr("Clé de flux manquante : collez-la dans Paramètres ▸ Diffusion.");
-        return p;
+    for (const StreamDestination &d : dests) {
+        const QString err = checkDestination(d);
+        if (!err.isEmpty()) {
+            // Une seule destination (cas habituel) : message sans préfixe, comme avant.
+            p.error = dests.size() == 1 && s.stream.primaryEnabled
+                ? (destinationUrl(d).isEmpty()
+                       ? QObject::tr("Aucun serveur de diffusion : renseignez-le dans Paramètres ▸ Diffusion.")
+                       : QObject::tr("Clé de flux manquante : collez-la dans Paramètres ▸ Diffusion."))
+                : err;
+            return p;
+        }
+        p.destinations.append({d.displayName(), destinationUrl(d), maskedDestinationUrl(d)});
     }
     const EncoderInfo *info = EncoderCatalog::find(s.stream.video.encoder);
     if (!info || !info->streamable()) {
         p.error = QObject::tr("L'encodeur choisi ne convient pas à la diffusion (H.264 requis).");
         return p;
     }
+    QStringList targets, shown;
+    for (const PlannedDestination &d : p.destinations) {
+        targets << d.url;
+        shown << d.displayUrl;
+    }
+    p.target = targets.join(QLatin1String(" | "));
+    p.displayTarget = shown.join(QLatin1String(" | "));
+
     p.tracks = {qBound(1, s.stream.audioTrack, kAudioTracks)};
     p.args = inputArgs(s, audioInputUrl, 1);
     mapStreams(p.args, 1);
@@ -585,14 +650,30 @@ OutputPlan planStream(const StudioSettings &s, const QString &audioInputUrl)
     p.args << videoEncoderArgs(s.stream.video, s.video, true);
     p.args << "-c:a" << "aac" << "-b:a" << QString::number(qBound(64, s.stream.audioBitrate, 512)) + "k"
            << "-ar" << QString::number(s.audio.sampleRate) << "-ac" << QString::number(s.audio.channels);
-    if (srt) {
-        p.args << "-f" << "mpegts" << url;
-    } else {
-        p.args << "-flvflags" << "no_duration_filesize";
-        if (s.advanced.lowLatencyTcp && url.startsWith(QLatin1String("rtmp://"), Qt::CaseInsensitive))
-            p.args << "-tcp_nodelay" << "1";
-        p.args << "-f" << "flv" << url;
+
+    if (p.destinations.size() == 1) {
+        const QString url = p.destinations.first().url;
+        if (isSrt(url)) {
+            p.args << "-f" << "mpegts" << url;
+        } else {
+            p.args << "-flvflags" << "no_duration_filesize";
+            if (s.advanced.lowLatencyTcp && url.startsWith(QLatin1String("rtmp://"), Qt::CaseInsensitive))
+                p.args << "-tcp_nodelay" << "1";
+            p.args << "-f" << "flv" << url;
+        }
+        return p;
     }
+
+    // Multi-diffusion : un seul encodage, recopié vers chaque plateforme par le muxer « tee ».
+    // onfail=ignore : une plateforme qui décroche n'interrompt pas les autres.
+    QStringList slaves;
+    for (const PlannedDestination &d : p.destinations) {
+        const QString opts = isSrt(d.url) ? QStringLiteral("f=mpegts:onfail=ignore")
+                                          : QStringLiteral("f=flv:flvflags=no_duration_filesize:onfail=ignore");
+        slaves << QStringLiteral("[%1]%2").arg(opts, teeEscape(d.url));
+    }
+    // FLV dans « tee » : les en-têtes de codec doivent être globaux (sinon pas d'en-tête AVC/AAC).
+    p.args << "-flags" << "+global_header" << "-f" << "tee" << slaves.join(QLatin1Char('|'));
     return p;
 }
 

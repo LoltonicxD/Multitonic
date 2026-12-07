@@ -64,6 +64,7 @@ private:
     void refreshSources();
     void refreshControls();
     void refreshStatus();
+    void refreshDestinations();
     void refreshTransition();
     void updateStudioLayout();
 
@@ -103,6 +104,7 @@ private:
     QComboBox *m_transitionDirection = nullptr;
     QPushButton *m_transitionColor = nullptr;
     QPushButton *m_streamButton = nullptr;
+    QLabel *m_destinationsLabel = nullptr; // état de chaque plateforme (multi-diffusion)
     QPushButton *m_recordButton = nullptr;
     QPushButton *m_pauseButton = nullptr;
     QPushButton *m_replayButton = nullptr;

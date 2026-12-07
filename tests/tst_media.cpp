@@ -2,6 +2,7 @@
 // dépôt de médias persistant et publication YouTube (contre un serveur local simulé).
 #include <QtTest>
 
+#include "core/SecretStore.h"
 #include "core/ToolRegistry.h"
 #include "tools/fillkey/FillKey.h"
 #include "tools/fillkey/FillKeyTool.h"
@@ -10,6 +11,7 @@
 #include "tools/library/MediaVault.h"
 #include "tools/library/VideoLibraryModel.h"
 #include "tools/library/YouTube.h"
+#include "tools/library/YouTubeDialog.h"
 #include "tools/resizer/Resize.h"
 #include "tools/resizer/ResizerTool.h"
 
@@ -146,6 +148,7 @@ private slots:
     void vaultScanAndCopy();
     void librarySyncsVaultFolder();
     void libraryRelinksMissing();
+    void secretsStoredSafely();
 
     // YouTube
     void pkceVector();
@@ -588,7 +591,10 @@ void TstMedia::libraryRelinksMissing()
 
     VideoLibraryModel model(storage.path());
     QSignalSpy imported(&model, &VideoLibraryModel::importFinished);
+    QSignalSpy importedPaths(&model, &VideoLibraryModel::mediaImported);
     model.importFiles({outside.filePath("ext.png")}, false);
+    QCOMPARE(importedPaths.count(), 1);
+    QCOMPARE(importedPaths.first().first().toStringList(), QStringList{outside.filePath("ext.png")});
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.item(0).path, outside.filePath("ext.png"));
 
@@ -611,6 +617,10 @@ void TstMedia::libraryRelinksMissing()
     QVERIFY(imported.wait(5000) || imported.count() > 0);
     QCOMPARE(model.rowCount(), 2);
     QVERIFY(QFileInfo::exists(vaultDir.filePath("Images/copie.png")));
+    // La proposition de publication reçoit le chemin de la copie dans le dépôt.
+    QTRY_COMPARE_WITH_TIMEOUT(importedPaths.count(), 2, 5000);
+    QCOMPARE(QFileInfo(importedPaths.last().first().toStringList().value(0)),
+             QFileInfo(vaultDir.filePath("Images/copie.png")));
 
     model.setPublished(0, "abc123");
     QCOMPARE(model.item(0).youtubeId, QStringLiteral("abc123"));
@@ -621,6 +631,43 @@ void TstMedia::libraryRelinksMissing()
     QVERIFY(synced.wait(5000));
     QCOMPARE(model.removeMissing(), 1);
     QCOMPARE(model.rowCount(), 1);
+}
+
+void TstMedia::secretsStoredSafely()
+{
+    QCOMPARE(secrets::protect(QString()), QString());
+    const QString stored = secrets::protect(QStringLiteral("GOCSPX-secret"));
+    QCOMPARE(secrets::unprotect(stored), QStringLiteral("GOCSPX-secret"));
+    QCOMPARE(secrets::unprotect(QStringLiteral("ancienne valeur")), QStringLiteral("ancienne valeur"));
+    if (secrets::available()) {
+        QVERIFY(secrets::isProtected(stored));
+        QVERIFY(!stored.contains(QStringLiteral("secret")));
+    }
+    // Ancienne valeur en clair : relue puis rechiffrée sur place.
+    QSettings().setValue("youtube/clientSecret", "en-clair");
+    QCOMPARE(youtube::Account::instance()->clientSecret(), QStringLiteral("en-clair"));
+    if (secrets::available())
+        QVERIFY(secrets::isProtected(QSettings().value("youtube/clientSecret").toString()));
+    youtube::Account::instance()->setCredentials(QStringLiteral("id.apps.googleusercontent.com"), QStringLiteral("s3cr3t"));
+    QCOMPARE(youtube::Account::instance()->clientSecret(), QStringLiteral("s3cr3t"));
+    if (secrets::available())
+        QVERIFY(!QSettings().value("youtube/clientSecret").toString().contains(QStringLiteral("s3cr3t")));
+    secrets::write(QStringLiteral("test/secret"), QStringLiteral("x"));
+    QCOMPARE(secrets::read(QStringLiteral("test/secret")), QStringLiteral("x"));
+    secrets::remove(QStringLiteral("test/secret"));
+    QVERIFY(secrets::read(QStringLiteral("test/secret")).isEmpty());
+    youtube::Account::instance()->setCredentials(QString(), QString());
+
+    // Proposition après import : toutes les vidéos cochées par défaut ; réglage mémorisé.
+    YouTubeImportPrompt prompt({QStringLiteral("/tmp/a.mp4"), QStringLiteral("/tmp/b.mov")});
+    QCOMPARE(prompt.selectedVideos().size(), 2);
+    QVERIFY(!prompt.dontAskAgain());
+    QVERIFY(askYouTubeOnImport());
+    setAskYouTubeOnImport(false);
+    QVERIFY(!askYouTubeOnImport());
+    setAskYouTubeOnImport(true);
+    YouTubeCredentialsDialog creds;
+    QVERIFY(creds.findChild<YouTubeAccountWidget *>());
 }
 
 // ---------------------------------------------------------------------------
@@ -769,7 +816,10 @@ void TstMedia::signInLoopback()
     QTRY_VERIFY_WITH_TIMEOUT(ok.count() > 0, 5000);
     QVERIFY(account->isSignedIn());
     QTRY_COMPARE_WITH_TIMEOUT(account->channelTitle(), QStringLiteral("Ma chaîne"), 3000);
-    QCOMPARE(QSettings().value("youtube/refreshToken").toString(), QStringLiteral("RT1"));
+    // Jeton de renouvellement gardé chiffré sur le disque (DPAPI sous Windows).
+    QCOMPARE(secrets::read(QStringLiteral("youtube/refreshToken")), QStringLiteral("RT1"));
+    if (secrets::available())
+        QVERIFY(!QSettings().value("youtube/refreshToken").toString().contains(QStringLiteral("RT1")));
 
     // Le jeton d'accès en mémoire est réutilisé.
     QString token;

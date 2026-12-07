@@ -12,6 +12,8 @@
 #include <QNetworkReply>
 #include <QRandomGenerator>
 #include <QSettings>
+
+#include "core/SecretStore.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
@@ -265,7 +267,7 @@ QString Account::clientId() const
 
 QString Account::clientSecret() const
 {
-    return QSettings().value("youtube/clientSecret").toString().trimmed();
+    return secrets::read(QStringLiteral("youtube/clientSecret")).trimmed();
 }
 
 void Account::setCredentials(const QString &clientId, const QString &clientSecret)
@@ -273,7 +275,7 @@ void Account::setCredentials(const QString &clientId, const QString &clientSecre
     QSettings st;
     const bool changed = clientId.trimmed() != this->clientId();
     st.setValue("youtube/clientId", clientId.trimmed());
-    st.setValue("youtube/clientSecret", clientSecret.trimmed());
+    secrets::write(QStringLiteral("youtube/clientSecret"), clientSecret.trimmed());
     if (changed) {
         // Les jetons d'un autre projet Google ne sont plus valables.
         st.remove("youtube/refreshToken");
@@ -290,7 +292,7 @@ bool Account::hasCredentials() const
 
 bool Account::isSignedIn() const
 {
-    return hasCredentials() && !QSettings().value("youtube/refreshToken").toString().isEmpty();
+    return hasCredentials() && !secrets::read(QStringLiteral("youtube/refreshToken")).isEmpty();
 }
 
 QString Account::channelTitle() const
@@ -428,7 +430,7 @@ void Account::storeTokens(const QJsonObject &o)
     m_accessExpiry = QDateTime::currentDateTimeUtc().addSecs(qMax(60, o.value("expires_in").toInt(3600)));
     const QString refresh = o.value("refresh_token").toString();
     if (!refresh.isEmpty())
-        QSettings().setValue("youtube/refreshToken", refresh);
+        secrets::write(QStringLiteral("youtube/refreshToken"), refresh);
 }
 
 void Account::fetchChannel()
@@ -455,7 +457,7 @@ void Account::fetchChannel()
 
 void Account::signOut()
 {
-    const QString refresh = QSettings().value("youtube/refreshToken").toString();
+    const QString refresh = secrets::read(QStringLiteral("youtube/refreshToken"));
     if (!refresh.isEmpty()) {
         // Révocation côté Google (au mieux : on oublie les jetons même hors ligne).
         QNetworkReply *reply = m_net->post(formRequest(endpoints().revoke), formBody({{"token", refresh}}));
@@ -475,7 +477,7 @@ void Account::withAccessToken(QObject *context,
         callback(m_accessToken, QString());
         return;
     }
-    const QString refresh = QSettings().value("youtube/refreshToken").toString();
+    const QString refresh = secrets::read(QStringLiteral("youtube/refreshToken"));
     if (refresh.isEmpty() || !hasCredentials()) {
         callback(QString(), tr("Connectez d'abord votre compte YouTube."));
         return;

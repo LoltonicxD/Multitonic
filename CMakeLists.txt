@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.11.0
+    VERSION 0.12.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -27,6 +27,7 @@ add_library(multitonic_core STATIC
     src/core/Icons.cpp
     src/core/MediaInfo.cpp
     src/core/ProcessPool.cpp
+    src/core/SecretStore.cpp
     src/core/Theme.cpp
     src/core/ToolRegistry.cpp
     src/core/Updater.cpp
@@ -81,6 +82,10 @@ if(MSVC)
 endif()
 target_link_libraries(multitonic_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::Network)
+if(WIN32)
+    # Chiffrement des secrets enregistrés (DPAPI : CryptProtectData).
+    target_link_libraries(multitonic_core PUBLIC crypt32)
+endif()
 
 # Son de l'aperçu du montage : Qt Multimedia (facultatif, l'aperçu est muet sans).
 find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)

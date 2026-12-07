@@ -16,6 +16,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -337,6 +338,114 @@ void YouTubeDialog::reject()
         return;
     }
     QDialog::reject();
+}
+
+// ---------------------------------------------------------------------------
+// Proposition de publication après un import
+// ---------------------------------------------------------------------------
+
+bool askYouTubeOnImport()
+{
+    return QSettings().value("library/askYouTubeOnImport", true).toBool();
+}
+
+void setAskYouTubeOnImport(bool ask)
+{
+    QSettings().setValue("library/askYouTubeOnImport", ask);
+}
+
+YouTubeImportPrompt::YouTubeImportPrompt(const QStringList &videos, QWidget *parent) : QDialog(parent)
+{
+    setWindowTitle(tr("Publier sur YouTube ?"));
+    setMinimumWidth(520);
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(20, 18, 20, 16);
+    root->setSpacing(12);
+    root->addLayout(ui::pageHeader(QStringLiteral("imaging/youtube"), QColor(0xFF, 0x33, 0x33),
+                                   tr("Publier sur YouTube ?"),
+                                   tr("%n vidéo(s) ajoutée(s) au dépôt. Cochez celles à mettre en ligne.", nullptr,
+                                      int(videos.size()))));
+    m_list = new QListWidget;
+    for (const QString &path : videos) {
+        auto *it = new QListWidgetItem(QFileInfo(path).fileName());
+        it->setToolTip(QDir::toNativeSeparators(path));
+        it->setData(Qt::UserRole, path);
+        it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+        it->setCheckState(Qt::Checked);
+        m_list->addItem(it);
+    }
+    m_list->setMaximumHeight(qBound(60, int(videos.size()) * 30 + 10, 260));
+    root->addWidget(m_list);
+    auto *note = ui::label(tr("Pour chaque vidéo cochée, vous pourrez saisir le titre, la description et la "
+                              "visibilité avant l'envoi. Les images et les sons ne peuvent pas être publiés "
+                              "sur YouTube tels quels."),
+                           "Muted");
+    note->setWordWrap(true);
+    root->addWidget(note);
+    m_dontAsk = new QCheckBox(tr("Ne plus me le demander après un import"));
+    m_dontAsk->setToolTip(tr("Réactivable en bas du dépôt de médias."));
+    root->addWidget(m_dontAsk);
+
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    auto *no = ui::button(tr("Non, garder dans le dépôt"));
+    m_publish = ui::button(tr("Oui, publier"), QStringLiteral("imaging/youtube"), true);
+    buttons->addWidget(no);
+    buttons->addWidget(m_publish);
+    root->addLayout(buttons);
+    connect(no, &QPushButton::clicked, this, &QDialog::reject);
+    connect(m_publish, &QPushButton::clicked, this, &QDialog::accept);
+    connect(m_list, &QListWidget::itemChanged, this, [this] { m_publish->setEnabled(!selectedVideos().isEmpty()); });
+    m_publish->setDefault(true);
+}
+
+QStringList YouTubeImportPrompt::selectedVideos() const
+{
+    QStringList out;
+    for (int i = 0; i < m_list->count(); ++i)
+        if (m_list->item(i)->checkState() == Qt::Checked)
+            out << m_list->item(i)->data(Qt::UserRole).toString();
+    return out;
+}
+
+bool YouTubeImportPrompt::dontAskAgain() const
+{
+    return m_dontAsk->isChecked();
+}
+
+YouTubeCredentialsDialog::YouTubeCredentialsDialog(QWidget *parent) : QDialog(parent)
+{
+    setWindowTitle(tr("Clés de l'API YouTube"));
+    setMinimumWidth(600);
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(20, 18, 20, 16);
+    root->setSpacing(12);
+    root->addLayout(ui::pageHeader(QStringLiteral("imaging/youtube"), QColor(0xFF, 0x33, 0x33),
+                                   tr("Connecter votre chaîne YouTube"),
+                                   tr("Demandé une seule fois : Multitonic retient ces identifiants sur cet ordinateur.")));
+    auto *account = new YouTubeAccountWidget;
+    root->addWidget(account);
+    auto *note = ui::label(tr("YouTube n'accepte pas d'envoi de vidéo avec une simple clé d'API : il faut l'ID et le "
+                              "secret client OAuth de votre projet Google, puis autoriser Multitonic dans le navigateur. "
+                              "Le secret et l'autorisation sont enregistrés chiffrés (Windows DPAPI), liés à votre "
+                              "session Windows."),
+                           "Muted");
+    note->setWordWrap(true);
+    root->addWidget(note);
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    auto *later = ui::button(tr("Plus tard"));
+    auto *next = ui::button(tr("Continuer"), QString(), true);
+    buttons->addWidget(later);
+    buttons->addWidget(next);
+    root->addLayout(buttons);
+    auto *yt = youtube::Account::instance();
+    auto refresh = [next, yt] { next->setEnabled(yt->isSignedIn() && !yt->isBusy()); };
+    connect(yt, &youtube::Account::stateChanged, this, refresh);
+    connect(yt, &youtube::Account::signedIn, this, &QDialog::accept);
+    connect(later, &QPushButton::clicked, this, &QDialog::reject);
+    connect(next, &QPushButton::clicked, this, &QDialog::accept);
+    refresh();
 }
 
 } // namespace mt

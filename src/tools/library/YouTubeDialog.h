@@ -8,6 +8,7 @@ class QComboBox;
 class QDateTimeEdit;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
@@ -75,5 +76,33 @@ private:
     QPushButton *m_publish;
     QPushButton *m_close;
 };
+
+// Après un import dans le dépôt : « Publier ces vidéos sur YouTube ? » avec le choix des vidéos.
+class YouTubeImportPrompt : public QDialog
+{
+    Q_OBJECT
+public:
+    YouTubeImportPrompt(const QStringList &videos, QWidget *parent = nullptr);
+    QStringList selectedVideos() const;
+    bool dontAskAgain() const;
+
+private:
+    QListWidget *m_list;
+    QCheckBox *m_dontAsk;
+    QPushButton *m_publish;
+};
+
+// Identifiants de l'API YouTube, demandés une seule fois puis mémorisés (chiffrés sous Windows).
+// Se ferme d'elle-même dès que le compte est connecté.
+class YouTubeCredentialsDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    explicit YouTubeCredentialsDialog(QWidget *parent = nullptr);
+};
+
+// Réglage « proposer la publication YouTube après chaque import » (activé par défaut).
+bool askYouTubeOnImport();
+void setAskYouTubeOnImport(bool ask);
 
 } // namespace mt

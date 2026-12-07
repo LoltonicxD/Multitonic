@@ -24,6 +24,9 @@ Une bibliothèque persistante pour vos **vidéos, images et sons**.
 - **Publier sur YouTube** : titre, description, mots-clés, catégorie, visibilité (privée, non répertoriée,
   publique), publication programmée, « conçue pour les enfants », miniature ; envoi avec reprise automatique
   après une coupure, lien de la vidéo gardé dans la fiche (voir [Publication YouTube](#publication-youtube)).
+- **Après chaque import**, Multitonic demande si les nouvelles vidéos doivent partir sur YouTube (choix vidéo par
+  vidéo, « Ne plus me le demander » possible, réactivable en bas du dépôt). Les identifiants de l'API ne sont
+  demandés qu'une fois, puis gardés chiffrés.
 - **Miniatures** générées automatiquement, durée affichée sur chaque carte, taille des cartes réglable.
 - Fiche détaillée : résolution, **balayage (entrelacé / progressif)**, cadence, codecs, débit, taille…
 - Titre modifiable, **étiquettes**, **favoris**, recherche instantanée (titre, étiquette, codec, « 1080i »…), tris.
@@ -242,6 +245,10 @@ aperçu pendant que le programme est à l'antenne, et on enregistre ou diffuse s
 - **Direct** : Twitch (serveurs les plus proches chargés en un clic), YouTube (RTMPS), Kick, Facebook, Trovo,
   TikTok, ou un serveur personnalisé RTMP / RTMPS / SRT. La **clé de flux** se saisit dans les paramètres et
   n'apparaît jamais dans les messages. Reconnexion automatique en cas de coupure.
+- **Multi-diffusion** : diffusez en même temps sur plusieurs plateformes (YouTube + Twitch + Facebook + serveur
+  RTMP…), une clé par plateforme, chacune activable ou non, état par plateforme (connexion, en direct, décroché)
+  dans les commandes. L'image est encodée une seule fois puis recopiée vers chaque plateforme (muxer FFmpeg
+  `tee`) ; si l'une décroche, les autres continuent.
 - **Qualité** : x264, NVIDIA NVENC (H.264, HEVC, AV1), AMD AMF, Intel Quick Sync, x265, SVT-AV1 ; seuls les
   encodeurs réellement utilisables sur la machine sont proposés. CBR / VBR / CRF / CQP, préréglage, profil,
   images B, images clés. Résolution du canevas et de sortie, filtre de mise à l'échelle, 24 à 120 i/s,
@@ -369,7 +376,8 @@ Multitonic n'embarque aucun identifiant Google : chacun utilise son propre proje
    **secret client**, puis « Se connecter à YouTube » : le navigateur s'ouvre, vous autorisez, c'est fini.
 
 La connexion utilise OAuth 2.0 avec redirection locale (`http://127.0.0.1:<port>`) et PKCE ; le jeton de
-renouvellement est gardé dans les réglages de l'utilisateur. Limites côté Google à connaître :
+renouvellement et le secret client sont gardés dans les réglages de l'utilisateur, chiffrés sous Windows (DPAPI,
+liés à la session Windows), comme les clés de flux du studio. Limites côté Google à connaître :
 
 - Tant que le projet n'a pas passé l'**audit** de l'API YouTube, les vidéos envoyées par l'API restent **privées**
   (on peut les rendre publiques ensuite dans YouTube Studio).

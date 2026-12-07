@@ -76,6 +76,13 @@ const StreamService *findService(const QString &id);
 QString streamUrl(const StreamSettings &stream);
 // Même URL avec la clé masquée, pour les journaux et l'interface.
 QString maskedStreamUrl(const StreamSettings &stream);
+// Mêmes fonctions pour une destination de multi-diffusion.
+QString destinationUrl(const StreamDestination &d);
+QString maskedDestinationUrl(const StreamDestination &d);
+// Vérifie une destination ; renvoie un message d'erreur ou une chaîne vide.
+QString checkDestination(const StreamDestination &d);
+// Échappe une URL pour la liste de sorties du muxer FFmpeg « tee » (séparateur « | »).
+QString teeEscape(const QString &url);
 // Serveurs d'ingestion Twitch renvoyés par https://ingest.twitch.tv/ingests.
 QList<StreamServer> parseTwitchIngests(const QByteArray &json);
 
@@ -83,6 +90,14 @@ QList<StreamServer> parseTwitchIngests(const QByteArray &json);
 // Lignes de commande FFmpeg des sorties
 // ---------------------------------------------------------------------------
 enum class OutputKind { Stream, Record, Replay };
+
+// Une destination effectivement envoyée par une diffusion.
+struct PlannedDestination
+{
+    QString name;
+    QString url;         // URL complète (avec la clé)
+    QString displayUrl;  // clé masquée
+};
 
 struct OutputPlan
 {
@@ -92,6 +107,7 @@ struct OutputPlan
     QString target;         // fichier, dossier ou URL
     QString displayTarget;  // cible affichable (clé masquée)
     QString error;          // non vide : configuration invalide
+    QList<PlannedDestination> destinations; // diffusion : une entrée par plateforme, dans l'ordre du « tee »
     bool ok() const { return error.isEmpty(); }
 };
 
@@ -115,6 +131,10 @@ QString recordingExtension(const QString &format);
 // Concatène des segments MPEG-TS sans réencodage (sauvegarde de la relecture / remux).
 QStringList concatArgs(const QStringList &segments, const QString &output);
 QStringList remuxArgs(const QString &input, const QString &output);
+
+// Ligne d'erreur du muxer « tee » signalant qu'une destination a décroché
+// (« Slave muxer #1 failed: …, continuing with 2/3 slaves. ») : renvoie son indice (0…) ou -1.
+int parseTeeFailure(const QString &line, QString *reason = nullptr);
 
 // Une ligne de « -progress » : clé=valeur.
 struct OutputStats
