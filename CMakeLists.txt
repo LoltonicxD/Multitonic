@@ -129,12 +129,13 @@ set_target_properties(Multitonic PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 
-install(TARGETS Multitonic
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-
 if(ANDROID)
+    # Téléphone : l'application est une bibliothèque empaquetée dans un APK (pas d'« install »).
     include(packaging/android/android.cmake)
+else()
+    install(TARGETS Multitonic
+        BUNDLE DESTINATION .
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 # ---------------------------------------------------------------------------
