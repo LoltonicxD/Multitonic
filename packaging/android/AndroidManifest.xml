@@ -1,6 +1,5 @@
 <?xml version="1.0"?>
-<!-- Manifeste Android de Multitonic, d'après le modèle de Qt 6.8.3. Les champs « -- %%INSERT_… %% -- »
-     sont remplis par androiddeployqt (numéro de version, bibliothèque, permissions réseau…). -->
+<!-- Manifeste Android de Multitonic, d'après le modèle de Qt 6.8.3 (champs INSERT remplis par androiddeployqt). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.multitonic.app"
     android:installLocation="auto"
