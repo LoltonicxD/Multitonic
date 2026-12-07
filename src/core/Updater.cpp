@@ -95,6 +95,8 @@ Updater::Release Updater::parseRelease(const QByteArray &json)
         if (a.value("name").toString().compare(QLatin1String("Multitonic-Setup.exe"), Qt::CaseInsensitive) == 0) {
             r.installerUrl = a.value("browser_download_url").toString();
             r.installerSize = qint64(a.value("size").toDouble());
+        } else if (a.value("name").toString().compare(QLatin1String("Multitonic-Android.apk"), Qt::CaseInsensitive) == 0) {
+            r.apkUrl = a.value("browser_download_url").toString();
         }
     }
     return r;
@@ -112,6 +114,8 @@ Updater::Release Updater::releaseFromLatestUrl(const QString &url)
     r.pageUrl = QStringLiteral("https://github.com/%1/releases/tag/%2").arg(repository(), tag);
     r.installerUrl =
         QStringLiteral("https://github.com/%1/releases/download/%2/Multitonic-Setup.exe").arg(repository(), tag);
+    r.apkUrl =
+        QStringLiteral("https://github.com/%1/releases/download/%2/Multitonic-Android.apk").arg(repository(), tag);
     return r;
 }
 
@@ -236,7 +240,14 @@ void Updater::downloadAndInstall()
         return;
     if (!canInstallAutomatically()) {
         // Hors Windows (ou sans installeur publié) : on ouvre la page de téléchargement.
-        QDesktopServices::openUrl(QUrl(m_latest.pageUrl));
+        // Sur téléphone, le navigateur télécharge directement l'APK ; Android propose ensuite
+        // de l'installer par-dessus la version actuelle.
+        QString url = m_latest.pageUrl;
+#ifdef Q_OS_ANDROID
+        if (!m_latest.apkUrl.isEmpty())
+            url = m_latest.apkUrl;
+#endif
+        QDesktopServices::openUrl(QUrl(url));
         emit downloadFinished(true, {});
         return;
     }

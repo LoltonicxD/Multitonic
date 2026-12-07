@@ -35,6 +35,7 @@ public:
     QString description() const override;
     QString iconName() const override { return QStringLiteral("temptaff/clock"); }
     QColor accentColor() const override { return QColor(0x63, 0x66, 0xF1); }
+    bool availableOnMobile() const override { return true; }
     ToolPage *createPage(QWidget *parent) override;
 };
 

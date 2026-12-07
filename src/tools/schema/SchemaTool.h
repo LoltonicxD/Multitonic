@@ -14,6 +14,7 @@ public:
     QString description() const override;
     QString iconName() const override { return QStringLiteral("schema/schema"); }
     QColor accentColor() const override { return QColor(0xF5, 0x9E, 0x0B); }
+    bool availableOnMobile() const override { return true; }
     ToolPage *createPage(QWidget *parent) override;
 };
 

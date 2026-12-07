@@ -22,6 +22,7 @@ public:
     QString description() const override;
     QString iconName() const override { return QStringLiteral("utilities/file-text"); }
     QColor accentColor() const override { return QColor(0x60, 0xA5, 0xFA); }
+    bool availableOnMobile() const override { return true; }
     ToolPage *createPage(QWidget *parent) override;
 };
 

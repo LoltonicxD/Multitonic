@@ -1,6 +1,7 @@
 #include "app/HomePage.h"
 
 #include "core/FFmpeg.h"
+#include "core/Platform.h"
 #include "core/ToolRegistry.h"
 #include "core/Ui.h"
 
@@ -18,15 +19,19 @@ namespace {
 class ToolCard : public QFrame
 {
 public:
-    ToolCard(const Tool &tool, std::function<void()> onClick, QWidget *parent = nullptr)
+    ToolCard(const Tool &tool, std::function<void()> onClick, bool compact = false, bool desktopOnly = false,
+             QWidget *parent = nullptr)
         : QFrame(parent), m_onClick(std::move(onClick))
     {
         setObjectName(QStringLiteral("ToolCard"));
         setCursor(Qt::PointingHandCursor);
-        setMinimumHeight(190);
+        setMinimumHeight(compact ? 0 : 190);
         auto *v = new QVBoxLayout(this);
-        v->setContentsMargins(22, 22, 22, 20);
-        v->setSpacing(10);
+        if (compact)
+            v->setContentsMargins(16, 14, 16, 14);
+        else
+            v->setContentsMargins(22, 22, 22, 20);
+        v->setSpacing(compact ? 6 : 10);
 
         const QColor c = tool.accentColor();
         auto *badge = new QLabel;
@@ -35,12 +40,27 @@ public:
         badge->setPixmap(icons::pixmap(tool.iconName(), c, 26));
         badge->setStyleSheet(QStringLiteral("background: rgba(%1,%2,%3,0.16); border-radius: 15px;")
                                  .arg(c.red()).arg(c.green()).arg(c.blue()));
-        v->addWidget(badge);
-        v->addWidget(ui::label(tool.name(), "ToolCardTitle"));
-        auto *desc = ui::label(tool.description(), "Muted");
-        desc->setWordWrap(true);
-        v->addWidget(desc, 1);
-        auto *link = ui::label(QObject::tr("Ouvrir  →"), "ToolCardLink");
+        auto *title = ui::label(tool.name(), "ToolCardTitle");
+        title->setWordWrap(true);
+        if (compact) {
+            // Téléphone : icône à gauche, titre à droite, sur une ligne.
+            auto *row = new QHBoxLayout;
+            row->setSpacing(12);
+            row->addWidget(badge);
+            row->addWidget(title, 1);
+            v->addLayout(row);
+        } else {
+            v->addWidget(badge);
+            v->addWidget(title);
+        }
+        if (!desktopOnly || !compact) {
+            auto *desc = ui::label(tool.description(), "Muted");
+            desc->setWordWrap(true);
+            v->addWidget(desc, 1);
+        }
+        auto *link = ui::label(desktopOnly ? QStringLiteral("💻  ") + platform::desktopOnlyMessage()
+                                           : QObject::tr("Ouvrir  →"),
+                               desktopOnly ? "Muted" : "ToolCardLink");
         v->addWidget(link);
     }
 
@@ -67,10 +87,20 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     scroll->setFrameShape(QFrame::NoFrame);
     outer->addWidget(scroll);
 
+    const bool mobile = platform::isMobile();
+    platform::enableTouchScrolling(scroll);
+    if (mobile)
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
     auto *content = new QWidget;
     auto *v = new QVBoxLayout(content);
-    v->setContentsMargins(48, 44, 48, 40);
-    v->setSpacing(28);
+    if (mobile) {
+        v->setContentsMargins(14, 14, 14, 20);
+        v->setSpacing(14);
+    } else {
+        v->setContentsMargins(48, 44, 48, 40);
+        v->setSpacing(28);
+    }
 
     // ----- Bandeau d'accueil -----
     auto *hero = new QFrame;
@@ -81,18 +111,26 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
         " stop:0 rgba(%2,0.28), stop:0.6 rgba(%2,0.08), stop:1 rgba(%3,0.18)); }")
                             .arg(theme::border.name(), theme::rgb(theme::accent), theme::rgb(theme::accentAlt)));
     auto *h = new QHBoxLayout(hero);
-    h->setContentsMargins(36, 32, 36, 32);
-    h->setSpacing(28);
+    if (mobile) {
+        h->setContentsMargins(18, 16, 18, 16);
+        h->setSpacing(14);
+    } else {
+        h->setContentsMargins(36, 32, 36, 32);
+        h->setSpacing(28);
+    }
     auto *logo = new QLabel;
-    logo->setPixmap(icons::logo(112));
+    logo->setPixmap(icons::logo(mobile ? 56 : 112));
     logo->setStyleSheet(QStringLiteral("background: transparent;"));
     h->addWidget(logo, 0, Qt::AlignVCenter);
     auto *texts = new QVBoxLayout;
     texts->setSpacing(6);
     auto *title = ui::label(QStringLiteral("Multitonic"), "HeroTitle");
     title->setStyleSheet(QStringLiteral("background: transparent;"));
-    auto *tagline = ui::label(tr("Votre boîte à outils multimédia : rangez, convertissez et montez "
-                                 "vos vidéos, au même endroit."), "HeroTagline");
+    auto *tagline = ui::label(mobile ? tr("Vos outils Multitonic dans la poche : suivi d'heures TempTaff, "
+                                          "images, plans de feu et documents.")
+                                     : tr("Votre boîte à outils multimédia : rangez, convertissez et montez "
+                                          "vos vidéos, au même endroit."),
+                              "HeroTagline");
     tagline->setWordWrap(true);
     tagline->setStyleSheet(QStringLiteral("background: transparent;"));
     texts->addStretch();
@@ -115,6 +153,23 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
 
     // ----- Outils -----
     v->addWidget(ui::label(tr("OUTILS"), "SidebarSection"));
+    if (mobile) {
+        // Téléphone : une carte par ligne ; les outils qui demandent un ordinateur à la fin.
+        for (bool desktopOnly : {false, true}) {
+            if (desktopOnly)
+                v->addWidget(ui::label(tr("SUR ORDINATEUR UNIQUEMENT"), "SidebarSection"));
+            for (const auto &tool : ToolRegistry::instance().tools()) {
+                if (tool->availableOnMobile() == desktopOnly)
+                    continue;
+                const QString id = tool->id();
+                v->addWidget(new ToolCard(*tool, [this, id] { emit toolActivated(id); }, true, desktopOnly));
+            }
+        }
+        v->addStretch();
+        scroll->setWidget(content);
+        refreshStatus();
+        return;
+    }
     auto *grid = new QGridLayout;
     grid->setSpacing(18);
     int i = 0;
@@ -148,6 +203,10 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
 
 void HomePage::refreshStatus()
 {
+    if (!platform::canRunExternalTools()) {
+        ui::setPillState(m_ffmpegPill, "ok", tr("●  Version mobile"));
+        return;
+    }
     if (ffmpeg::isAvailable())
         ui::setPillState(m_ffmpegPill, "ok", tr("●  FFmpeg prêt"));
     else

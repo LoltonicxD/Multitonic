@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.13.0
+    VERSION 0.14.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -11,6 +11,13 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 include(GNUInstallDirs)
+
+if(ANDROID)
+    # Téléphone (Android) : ni tests (ils tournent sur ordinateur) ni sous-titres automatiques
+    # (le montage vidéo demande FFmpeg et reste réservé à l'ordinateur).
+    set(MULTITONIC_BUILD_TESTS OFF CACHE BOOL "Compiler les tests unitaires")
+    set(MULTITONIC_WITH_WHISPER OFF CACHE BOOL "Sous-titres automatiques (whisper.cpp)")
+endif()
 
 option(MULTITONIC_BUILD_TESTS "Compiler les tests unitaires" ON)
 
@@ -26,12 +33,14 @@ add_library(multitonic_core STATIC
     src/core/FFmpeg.cpp
     src/core/Icons.cpp
     src/core/MediaInfo.cpp
+    src/core/Platform.cpp
     src/core/ProcessPool.cpp
     src/core/SecretStore.cpp
     src/core/Theme.cpp
     src/core/ToolRegistry.cpp
     src/core/Updater.cpp
     src/core/Zip.cpp
+    src/app/DesktopOnlyPage.cpp
     src/app/HomePage.cpp
     src/app/MainWindow.cpp
     src/app/SettingsPage.cpp
@@ -123,6 +132,10 @@ set_target_properties(Multitonic PROPERTIES
 install(TARGETS Multitonic
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(ANDROID)
+    include(packaging/android/android.cmake)
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests
