@@ -355,6 +355,19 @@ en deux images.
 - Sortie **JPEG, PNG, WebP**, TIFF, BMP ou format d'origine, qualité réglable, nom de fichier modèle
   (`{nom}_{l}x{h}`), dossier de sortie au choix. Les originaux ne sont jamais modifiés.
 
+### ⏱️ TempTaff — suivi d'heures 35h
+- Reprise du site **TempTaff** pour les techniciens du spectacle : semaines ISO, **nuit 22h-6h majorée x2** (ou x1),
+  **récupération**, pause, catégorie, poste, spectacle, patch & notes ; ajout, **modification** et suppression.
+- Bilan de la semaine (compté, réel, nuit, solde base 35h), **solde global** d'heures supp et valeur estimée
+  selon le taux horaire, graphiques (semaine, mois, an, 5 ans), podium des spectacles, **PDF** du relevé
+  d'heures supp à signer et **CSV** pour Excel. Calculs identiques au site.
+- **Mêmes comptes que le site** (identifiant + PIN) : l'outil lit et écrit la base Firebase Firestore du site via
+  son API REST ; création de compte possible depuis le logiciel. **Radar crew** du jour.
+- **Compte hors ligne** (fichier sur le PC) et **sauvegarde JSON** (export / import sans doublon) si le réseau ou
+  les règles Firebase bloquent.
+- Le **site web** (un seul fichier, `web/temptaff/index.html`) est embarqué : « Ouvrir le site » ou « Enregistrer
+  le site » pour le mettre en ligne (GitHub Pages, Firebase Hosting…).
+
 ### ⚙️ Paramètres
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
@@ -444,7 +457,9 @@ src/
     ├── document/            Word vers PDF : LibreOffice, Word, moteur intégré (DOCX/ODT → PDF)
     ├── imaging/             base commune des outils d'images par lots, lecture/écriture (dont TGA)
     ├── fillkey/             Fill et Key pour la régie vidéo
-    └── resizer/             redimensionneur d'images (Lanczos 3)
+    ├── resizer/             redimensionneur d'images (Lanczos 3)
+    └── temptaff/            suivi d'heures 35h : calculs, client REST Firestore, comptes, statistiques
+web/temptaff/                site web TempTaff (un seul fichier HTML, Firebase), embarqué dans l'application
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)
