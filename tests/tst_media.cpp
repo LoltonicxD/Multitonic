@@ -816,7 +816,10 @@ void TstMedia::signInLoopback()
     QTRY_VERIFY_WITH_TIMEOUT(ok.count() > 0, 5000);
     QVERIFY(account->isSignedIn());
     QTRY_COMPARE_WITH_TIMEOUT(account->channelTitle(), QStringLiteral("Ma chaîne"), 3000);
-    QCOMPARE(QSettings().value("youtube/refreshToken").toString(), QStringLiteral("RT1"));
+    // Jeton de renouvellement gardé chiffré sur le disque (DPAPI sous Windows).
+    QCOMPARE(secrets::read(QStringLiteral("youtube/refreshToken")), QStringLiteral("RT1"));
+    if (secrets::available())
+        QVERIFY(!QSettings().value("youtube/refreshToken").toString().contains(QStringLiteral("RT1")));
 
     // Le jeton d'accès en mémoire est réutilisé.
     QString token;
