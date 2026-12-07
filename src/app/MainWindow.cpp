@@ -1,14 +1,19 @@
 #include "app/MainWindow.h"
 
+#include "app/DesktopOnlyPage.h"
 #include "app/HomePage.h"
 #include "app/SettingsPage.h"
 #include "core/AppEvents.h"
+#include "core/Platform.h"
 #include "core/ToolRegistry.h"
 #include "core/Updater.h"
 #include "core/Ui.h"
 
 #include <QButtonGroup>
+#include <QApplication>
 #include <QCloseEvent>
+#include <QKeyEvent>
+#include <QScrollArea>
 #include <QScreen>
 #include <QSettings>
 #include <QStackedWidget>
@@ -20,12 +25,12 @@ namespace mt {
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     setWindowTitle(QStringLiteral("Multitonic"));
-    setMinimumSize(1040, 680);
+    m_mobile = platform::isMobile();
+    if (!m_mobile)
+        setMinimumSize(1040, 680);
 
     auto *central = new QWidget;
-    auto *h = new QHBoxLayout(central);
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(0);
+    m_central = central;
 
     m_pages = new QStackedWidget;
     m_pages->setObjectName(QStringLiteral("Pages"));
@@ -35,16 +40,63 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_home = new HomePage;
     m_pages->addWidget(m_home);
     for (const auto &tool : ToolRegistry::instance().tools()) {
-        ToolPage *page = tool->createPage(m_pages);
-        const int idx = m_pages->addWidget(page);
+        ToolPage *page = nullptr;
+        QWidget *container = nullptr;
+        if (m_mobile && !tool->availableOnMobile()) {
+            // Téléphone : l'outil a besoin d'un ordinateur (FFmpeg, yt-dlp…), on l'explique.
+            auto *desktopOnly = new DesktopOnlyPage(*tool, m_pages);
+            connect(desktopOnly, &DesktopOnlyPage::backRequested, this, &MainWindow::showHome);
+            page = desktopOnly;
+            container = page;
+        } else if (m_mobile) {
+            // Téléphone : une page plus large que l'écran défile au lieu d'être coupée.
+            page = tool->createPage(nullptr);
+            auto *scroll = new QScrollArea(m_pages);
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setWidgetResizable(true);
+            scroll->setWidget(page);
+            container = scroll;
+        } else {
+            page = tool->createPage(m_pages);
+            container = page;
+        }
+        const int idx = m_pages->addWidget(container);
         m_toolIndex.insert(tool->id(), idx);
         m_toolPages.insert(tool->id(), page);
     }
     m_settings = new SettingsPage;
     m_pages->addWidget(m_settings);
 
-    h->addWidget(buildSidebar());
-    h->addWidget(m_pages, 1);
+    if (m_mobile) {
+        // Téléphone : barre du haut + pages en plein écran, menu latéral par-dessus.
+        auto *v = new QVBoxLayout(central);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->setSpacing(0);
+        v->addWidget(buildMobileBar());
+        v->addWidget(m_pages, 1);
+        m_scrim = new QWidget(central);
+        m_scrim->setObjectName(QStringLiteral("DrawerScrim"));
+        m_scrim->setAttribute(Qt::WA_StyledBackground);
+        m_scrim->installEventFilter(this);
+        m_scrim->hide();
+        auto *drawer = new QScrollArea(central);
+        drawer->setObjectName(QStringLiteral("Drawer"));
+        drawer->setFrameShape(QFrame::NoFrame);
+        drawer->setWidgetResizable(true);
+        drawer->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        drawer->setWidget(buildSidebar());
+        platform::enableTouchScrolling(drawer);
+        m_sidebar = drawer;
+        m_sidebar->hide();
+        central->installEventFilter(this);
+        qApp->installEventFilter(this);
+    } else {
+        auto *h = new QHBoxLayout(central);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(0);
+        h->addWidget(buildSidebar());
+        h->addWidget(m_pages, 1);
+    }
     setCentralWidget(central);
 
     statusBar()->setSizeGripEnabled(false);
@@ -90,7 +142,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
             });
 
     QSettings st;
-    if (!restoreGeometry(st.value("window/geometry").toByteArray())) {
+    if (m_mobile) {
+        // Plein écran : rien à restaurer.
+    } else if (!restoreGeometry(st.value("window/geometry").toByteArray())) {
         resize(1320, 840);
         if (const QScreen *screen = this->screen())
             move(screen->availableGeometry().center() - rect().center());
@@ -124,7 +178,20 @@ QWidget *MainWindow::buildSidebar()
     v->addWidget(addNavButton(tr("Accueil"), QStringLiteral("home"), 0));
     v->addWidget(ui::label(tr("OUTILS"), "SidebarSection"));
     for (const auto &tool : ToolRegistry::instance().tools())
-        v->addWidget(addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id())));
+        if (!m_mobile || tool->availableOnMobile())
+            v->addWidget(addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id())));
+    if (m_mobile) {
+        // Téléphone : les outils qui demandent un ordinateur sont regroupés à part.
+        v->addSpacing(8);
+        v->addWidget(ui::label(tr("SUR ORDINATEUR"), "SidebarSection"));
+        for (const auto &tool : ToolRegistry::instance().tools())
+            if (!tool->availableOnMobile()) {
+                QToolButton *b = addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id()));
+                b->setToolTip(platform::desktopOnlyMessage());
+                b->setProperty("desktopOnly", true);
+                v->addWidget(b);
+            }
+    }
     v->addStretch();
     m_settingsButton = addNavButton(tr("Paramètres"), QStringLiteral("settings"), m_pages->indexOf(m_settings));
     v->addWidget(m_settingsButton);
@@ -154,6 +221,17 @@ QToolButton *MainWindow::addNavButton(const QString &text, const QString &icon, 
 void MainWindow::showPage(int index)
 {
     m_pages->setCurrentIndex(index);
+    if (m_mobile) {
+        setDrawerOpen(false);
+        QString title = QStringLiteral("Multitonic");
+        if (m_pages->currentWidget() == m_settings)
+            title = tr("Paramètres");
+        for (const auto &tool : ToolRegistry::instance().tools())
+            if (m_toolIndex.value(tool->id(), -1) == index)
+                title = tool->name();
+        m_mobileTitle->setText(title);
+        m_backButton->setVisible(index != 0);
+    }
     if (QAbstractButton *b = m_nav->button(index))
         b->setChecked(true);
     if (m_pages->currentWidget() == m_settings)
@@ -186,6 +264,87 @@ void MainWindow::showSettings()
 void MainWindow::saveWindowState()
 {
     QSettings().setValue("window/geometry", saveGeometry());
+}
+
+QWidget *MainWindow::buildMobileBar()
+{
+    auto *bar = new QFrame;
+    bar->setObjectName(QStringLiteral("MobileBar"));
+    auto *h = new QHBoxLayout(bar);
+    h->setContentsMargins(6, 6, 12, 6);
+    h->setSpacing(4);
+    auto makeButton = [](const QString &text, const QString &tip) {
+        auto *b = new QToolButton;
+        b->setObjectName(QStringLiteral("MobileBarButton"));
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setMinimumSize(48, 48);
+        return b;
+    };
+    auto *menu = makeButton(QStringLiteral("☰"), tr("Menu"));
+    m_backButton = makeButton(QStringLiteral("←"), tr("Retour à l'accueil"));
+    m_backButton->hide();
+    connect(menu, &QToolButton::clicked, this, [this] { setDrawerOpen(!m_sidebar->isVisible()); });
+    connect(m_backButton, &QToolButton::clicked, this, &MainWindow::showHome);
+    h->addWidget(menu);
+    h->addWidget(m_backButton);
+    m_mobileTitle = ui::label(QStringLiteral("Multitonic"), "MobileTitle");
+    h->addWidget(m_mobileTitle, 1);
+    auto *logo = new QLabel;
+    logo->setPixmap(icons::logo(28));
+    h->addWidget(logo);
+    return bar;
+}
+
+void MainWindow::setDrawerOpen(bool open)
+{
+    if (!m_sidebar)
+        return;
+    layoutDrawer();
+    m_scrim->setVisible(open);
+    m_sidebar->setVisible(open);
+    if (open) {
+        m_scrim->raise();
+        m_sidebar->raise();
+    }
+}
+
+void MainWindow::layoutDrawer()
+{
+    if (!m_sidebar || !m_central)
+        return;
+    const QRect r = m_central->rect();
+    m_scrim->setGeometry(r);
+    m_sidebar->setGeometry(0, 0, qMin(300, int(r.width() * 0.85)), r.height());
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (!m_mobile)
+        return QMainWindow::eventFilter(watched, event);
+    if (watched == m_central && event->type() == QEvent::Resize) {
+        layoutDrawer();
+    } else if (watched == m_scrim && event->type() == QEvent::MouseButtonPress) {
+        setDrawerOpen(false);
+        return true;
+    } else if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+               && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back) {
+        // Bouton « Retour » d'Android : ferme le menu, puis revient à l'accueil, puis quitte.
+        // Une boîte de dialogue ouverte garde le comportement normal (elle se ferme).
+        if (QApplication::activeModalWidget() || QApplication::activePopupWidget())
+            return false;
+        const bool canHandle = m_sidebar->isVisible() || m_pages->currentIndex() != 0;
+        if (!canHandle)
+            return false;
+        if (event->type() == QEvent::KeyRelease) {
+            if (m_sidebar->isVisible())
+                setDrawerOpen(false);
+            else
+                showHome();
+        }
+        return true;
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

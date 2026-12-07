@@ -223,6 +223,13 @@ void ImageBatchPage::finishSetup(QWidget *settingsPanel, const QString &startLab
                                   QDir::toNativeSeparators(QDir(base).filePath(QStringLiteral("Multitonic"))))
                              .toString());
     m_outputDir->setEnabled(!m_sameFolder->isChecked());
+#ifdef Q_OS_ANDROID
+    // Android : les fichiers choisis arrivent sous forme d'adresses « content:// » dont le dossier
+    // n'est pas accessible en écriture ; les résultats vont toujours dans le dossier de destination.
+    m_sameFolder->setChecked(false);
+    m_sameFolder->hide();
+    m_outputDir->setEnabled(true);
+#endif
     m_loading = false;
     updateSummary();
     refreshPreview();

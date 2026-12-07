@@ -104,6 +104,13 @@ DocumentPage::DocumentPage(QWidget *parent) : ToolPage(parent), m_converter(new 
     m_outputDir->setText(st.value("document/outputDir", defaultOutputDir()).toString());
     m_openAfter->setChecked(st.value("document/openAfter", false).toBool());
     m_outputDir->setEnabled(!m_sameFolder->isChecked());
+#ifdef Q_OS_ANDROID
+    // Android : les fichiers choisis arrivent sous forme d'adresses « content:// » dont le dossier
+    // n'est pas accessible en écriture ; les résultats vont toujours dans le dossier de destination.
+    m_sameFolder->setChecked(false);
+    m_sameFolder->hide();
+    m_outputDir->setEnabled(true);
+#endif
     refreshEngines();
     updateSummary();
 }

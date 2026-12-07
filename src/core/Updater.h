@@ -23,6 +23,7 @@ public:
         QString pageUrl;       // page web de la release
         QString installerUrl;  // Multitonic-Setup.exe
         qint64 installerSize = 0;
+        QString apkUrl;        // Multitonic-Android.apk (téléphone)
     };
 
     static Updater *instance();

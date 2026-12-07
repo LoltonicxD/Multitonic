@@ -4,6 +4,7 @@
 
 #include "core/AppEvents.h"
 #include "core/FFmpeg.h"
+#include "core/Platform.h"
 #include "core/Format.h"
 #include "core/Updater.h"
 #include "core/Ui.h"
@@ -36,12 +37,15 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     outer->addWidget(scroll);
+    const bool mobile = platform::isMobile();
+    platform::enableTouchScrolling(scroll);
     auto *content = new QWidget;
     auto *v = new QVBoxLayout(content);
-    v->setContentsMargins(28, 24, 28, 24);
+    v->setContentsMargins(mobile ? 12 : 28, mobile ? 12 : 24, mobile ? 12 : 28, 24);
     v->setSpacing(14);
     v->addLayout(ui::pageHeader(QStringLiteral("settings"), theme::textMuted, tr("Paramètres"),
-                                tr("Apparence, mises à jour, FFmpeg et emplacement de votre dépôt de médias.")));
+                                mobile ? tr("Apparence et mises à jour.")
+                                       : tr("Apparence, mises à jour, FFmpeg et emplacement de votre dépôt de médias.")));
 
     v->addWidget(buildAppearance());
     v->addWidget(buildUpdates());
@@ -133,6 +137,16 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     v->addStretch();
     scroll->setWidget(content);
 
+    if (mobile) {
+        // Téléphone : FFmpeg, le dépôt de médias et la publication YouTube sont réservés à l'ordinateur.
+        ff->hide();
+        lib->hide();
+        yt->hide();
+        credits->setText(tr("Boîte à outils multimédia écrite en C++ avec Qt %1. Version mobile : les outils "
+                            "qui utilisent FFmpeg restent disponibles sur ordinateur.")
+                             .arg(QString::fromLatin1(qVersion())));
+    }
+
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, tr("Dossier contenant ffmpeg"),
                                                               m_ffmpegDir->text());
@@ -179,6 +193,8 @@ QGroupBox *SettingsPage::buildAppearance()
     form->setHorizontalSpacing(18);
     form->setVerticalSpacing(12);
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    if (platform::isMobile())
+        form->setRowWrapPolicy(QFormLayout::WrapAllRows); // téléphone : libellés au-dessus des champs
 
     m_mode = new QComboBox;
     m_mode->addItem(tr("Sombre"), int(theme::Mode::Dark));
@@ -261,7 +277,8 @@ QGroupBox *SettingsPage::buildUpdates()
     auto *v = new QVBoxLayout(box);
     v->setSpacing(10);
 
-    auto *row = new QHBoxLayout;
+    // Téléphone : les boutons passent sous le texte.
+    auto *row = new QBoxLayout(platform::isMobile() ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     m_updateStatus = new QLabel;
     m_updateStatus->setWordWrap(true);
     row->addWidget(m_updateStatus, 1);
@@ -365,6 +382,8 @@ void SettingsPage::refresh()
 {
     m_ffmpegDir->setText(QDir::toNativeSeparators(ffmpeg::customDirectory()));
     m_vaultDir->setText(QDir::toNativeSeparators(vault::directory()));
+    if (!platform::canRunExternalTools())
+        return;
 
     const QString exe = ffmpeg::ffmpegPath();
     if (!ffmpeg::isAvailable()) {

@@ -1,5 +1,7 @@
 #include "core/Format.h"
 #include "core/MediaInfo.h"
+#include "core/Platform.h"
+#include "core/ToolRegistry.h"
 #include "core/Theme.h"
 #include "core/Updater.h"
 #include "tools/converter/ConversionRunner.h"
@@ -34,6 +36,21 @@ class TestCore : public QObject
 {
     Q_OBJECT
 private slots:
+    void mobileToolSelection()
+    {
+        // Version téléphone : seuls les outils sans programme externe (FFmpeg, yt-dlp…) sont proposés.
+        ToolRegistry::registerBuiltinTools();
+        QStringList mobile;
+        for (const auto &tool : ToolRegistry::instance().tools())
+            if (tool->availableOnMobile())
+                mobile << tool->id();
+        mobile.sort();
+        QCOMPARE(mobile, QStringList({"document", "fillkey", "photo", "resizer", "schema", "temptaff"}));
+        QVERIFY(!platform::isMobile() || qEnvironmentVariableIntValue("MULTITONIC_MOBILE") == 1);
+        QVERIFY(platform::canRunExternalTools());
+        QCOMPARE(platform::fontScale(), 1.0);
+    }
+
     void parsesProbeOutput()
     {
         const MediaInfo m = interlaced1080();
@@ -216,11 +233,14 @@ private slots:
         const QByteArray json =
             "{\"tag_name\":\"v0.3.0\",\"body\":\"- Nouveau\",\"html_url\":\"https://example.org/r\","
             "\"assets\":[{\"name\":\"Multitonic-portable.zip\",\"browser_download_url\":\"https://x/zip\",\"size\":10},"
+            "{\"name\":\"Multitonic-Android.apk\",\"browser_download_url\":\"https://x/apk\",\"size\":99},"
             "{\"name\":\"Multitonic-Setup.exe\",\"browser_download_url\":\"https://x/setup\",\"size\":42}]}";
         const Updater::Release r = Updater::parseRelease(json);
         QCOMPARE(r.version, QStringLiteral("0.3.0"));
+        // L'APK Android publié à côté ne change rien à l'installeur Windows.
         QCOMPARE(r.installerUrl, QStringLiteral("https://x/setup"));
         QCOMPARE(r.installerSize, qint64(42));
+        QCOMPARE(r.apkUrl, QStringLiteral("https://x/apk"));
     }
 
     void parsesReleaseRedirect()

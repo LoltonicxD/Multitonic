@@ -408,12 +408,54 @@ L'artefact **Multitonic-Windows** contient :
 
 FFmpeg est inclus dans les deux.
 
+## Installation (Android : Google Pixel 9, Pixel 11…)
+
+Le même workflow produit aussi l'artefact **Multitonic-Android** (`Multitonic-Android.apk`, téléphones arm64,
+Android 9 minimum), ajouté à chaque Release à côté de l'installeur Windows.
+
+1. Sur le téléphone, ouvrez la page de la dernière Release dans Chrome et téléchargez `Multitonic-Android.apk`.
+2. Ouvrez le fichier téléchargé. Android demande d'autoriser Chrome (ou l'application Fichiers) à
+   **installer des applications inconnues** : acceptez pour cette application seulement.
+3. Si Google Play Protect affiche un avertissement (« application inconnue »), choisissez
+   *Plus de détails → Installer quand même*.
+
+Sur téléphone, les outils qui n'ont pas besoin de programmes externes sont disponibles : **TempTaff**
+(interface pensée pour le téléphone, synchronisée avec le site), **Éditeur photo**, **Plan de feu et régie**,
+**Word vers PDF**, **Fill et Key** et **Redimensionneur** (ces cinq gardent l'interface ordinateur, plus
+confortable en mode paysage). Les outils qui utilisent FFmpeg, yt-dlp ou ONNX Runtime (dépôt, convertisseurs,
+montage, studios, téléchargeur, détourage) affichent « Disponible sur ordinateur uniquement ».
+
+**Clé de signature.** Pour que chaque nouvelle version s'installe par-dessus la précédente, l'APK doit toujours
+être signé avec la même clé. Ajoutez une fois, dans *Settings → Secrets and variables → Actions* du dépôt,
+les secrets `ANDROID_KEYSTORE_BASE64` (fichier `.jks` encodé en base64), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD`. Sans eux, la CI signe avec une clé temporaire et il faut
+désinstaller l'ancienne version avant d'installer la nouvelle (les données TempTaff en ligne restent sur Firebase).
+
+```bash
+keytool -genkeypair -keystore multitonic.jks -alias multitonic -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 multitonic.jks   # contenu du secret ANDROID_KEYSTORE_BASE64 (gardez le .jks en lieu sûr)
+```
+
+Compiler l'APK soi-même : Qt 6.8 pour Android (arm64-v8a) + Qt de bureau, SDK Android, NDK r26b, JDK 17 et
+[KDAB/android_openssl](https://github.com/KDAB/android_openssl) :
+
+```bash
+<Qt>/6.8.3/android_arm64_v8a/bin/qt-cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DQT_HOST_PATH=<Qt>/6.8.3/gcc_64 -DANDROID_SDK_ROOT=<sdk> -DANDROID_NDK_ROOT=<sdk>/ndk/26.1.10909125 \
+  -DANDROID_OPENSSL_DIR=<android_openssl>
+cmake --build build-android --target apk
+```
+
+Pour essayer l'interface téléphone sur ordinateur : lancez Multitonic avec la variable d'environnement
+`MULTITONIC_MOBILE=1` et une fenêtre étroite.
+
 ### Publier une nouvelle version
 
 1. Augmentez `VERSION` dans `CMakeLists.txt` (ex. `0.3.0` → `0.4.0`).
 2. Fusionnez sur `main`.
 
-Le workflow publie alors automatiquement une **Release** `v0.4.0` avec l'installeur. C'est elle que le bouton
+Le workflow publie alors automatiquement une **Release** `v0.4.0` avec l'installeur (et l'APK Android,
+ajouté quelques minutes plus tard). C'est elle que le bouton
 « Mettre à jour » de l'application détecte. (Pousser une étiquette `v*` à la main fonctionne aussi.)
 
 ## Compiler soi-même

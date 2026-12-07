@@ -1,5 +1,7 @@
 #include "core/Theme.h"
 
+#include "core/Platform.h"
+
 #include <QApplication>
 #include <QFont>
 #include <QPalette>
@@ -269,6 +271,21 @@ QMenu::separator { height: 1px; background: @border; margin: 4px 6px; }
 QStatusBar { background: @sidebar; color: @muted; border-top: 1px solid @border; }
 QMessageBox { background: @surface; }
 )QSS";
+    if (platform::isMobile()) {
+        // Téléphone : barre du haut, menu escamotable et cibles tactiles plus grandes.
+        qss += QStringLiteral(
+            "#MobileBar { background: @sidebar; border-bottom: 1px solid @border; }"
+            " QToolButton#MobileBarButton { font-size: 13pt; padding: 2px 8px; }"
+            " #MobileTitle { font-size: 11pt; font-weight: 700; color: @text; }"
+            " #DrawerScrim { background: rgba(0,0,0,0.45); }"
+            " QScrollArea#Drawer { background: @sidebar; border-right: 1px solid @border; }"
+            " QPushButton, QComboBox, QLineEdit, QAbstractSpinBox { min-height: 34px; }"
+            " QToolButton#NavButton { min-height: 38px; }"
+            " QToolButton#NavButton[desktopOnly=\"true\"] { color: @disabled; }"
+            " QCheckBox::indicator, QRadioButton::indicator { width: 22px; height: 22px; }"
+            " QTabBar::tab { min-height: 34px; }"
+            " QScrollBar:vertical { width: 6px; } QScrollBar:horizontal { height: 6px; }");
+    }
     const bool dark = isDark();
     const QList<QPair<QString, QString>> vars{
         // Les noms longs d'abord, pour ne pas remplacer un préfixe.
@@ -288,7 +305,7 @@ QMessageBox { background: @surface; }
         qss.replace(name, value);
 
     // Taille du texte : toutes les tailles en points sont mises à l'échelle.
-    const double scale = textScale(appearance.textSize);
+    const double scale = textScale(appearance.textSize) * platform::fontScale();
     if (!qFuzzyCompare(scale, 1.0)) {
         static const QRegularExpression pt(QStringLiteral("(\\d+(?:\\.\\d+)?)pt"));
         QString out;
@@ -348,7 +365,7 @@ void apply(QApplication &app, const Appearance &appearance)
 #ifdef Q_OS_WIN
     font.setFamily(QStringLiteral("Segoe UI"));
 #endif
-    font.setPointSizeF(10 * textScale(appearance.textSize));
+    font.setPointSizeF(10 * textScale(appearance.textSize) * platform::fontScale());
     app.setFont(font);
 
     app.setStyleSheet(styleSheet(appearance));

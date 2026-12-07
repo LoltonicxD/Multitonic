@@ -30,6 +30,9 @@ public:
     virtual QString iconName() const = 0;     // nom d'une icône de resources/icons
     virtual QColor accentColor() const = 0;
     virtual ToolPage *createPage(QWidget *parent) = 0;
+    // Outil utilisable sur téléphone (Android) : il ne dépend d'aucun programme externe
+    // (FFmpeg, yt-dlp, LibreOffice…). Les autres y sont remplacés par un message.
+    virtual bool availableOnMobile() const { return false; }
 };
 
 } // namespace mt

@@ -1,6 +1,7 @@
 #include "tools/temptaff/TempTaffTool.h"
 
 #include "core/Theme.h"
+#include "core/Platform.h"
 #include "core/Ui.h"
 #include "tools/temptaff/Charts.h"
 
@@ -130,12 +131,17 @@ TempTaffPage::TempTaffPage(QWidget *parent)
     m_config.projectId = st.value(QStringLiteral("temptaff/projectId"), defaults.projectId).toString();
     m_config.apiKey = st.value(QStringLiteral("temptaff/apiKey"), defaults.apiKey).toString();
 
+    const bool mobile = platform::isMobile();
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(28, 24, 28, 20);
-    root->setSpacing(16);
-    root->addLayout(ui::pageHeader(QStringLiteral("temptaff/clock"), kAccent, tr("TempTaff — Suivi d'heures 35h"),
-                                   tr("Spectacle vivant : semaines, nuit majorée, récupération, heures supp et "
-                                      "radar crew. Synchronisé avec le site TempTaff (mêmes comptes).")));
+    if (mobile)
+        root->setContentsMargins(10, 10, 10, 8);
+    else
+        root->setContentsMargins(28, 24, 28, 20);
+    root->setSpacing(mobile ? 10 : 16);
+    if (!mobile) // téléphone : le nom de l'outil est déjà dans la barre du haut
+        root->addLayout(ui::pageHeader(QStringLiteral("temptaff/clock"), kAccent, tr("TempTaff — Suivi d'heures 35h"),
+                                       tr("Spectacle vivant : semaines, nuit majorée, récupération, heures supp et "
+                                          "radar crew. Synchronisé avec le site TempTaff (mêmes comptes).")));
     m_stack = new QStackedWidget;
     m_stack->addWidget(buildLogin());
     m_stack->addWidget(buildApp());
@@ -202,22 +208,31 @@ QWidget *TempTaffPage::buildLogin()
 {
     auto *page = new QWidget;
     auto *outer = new QVBoxLayout(page);
+    if (platform::isMobile())
+        outer->setContentsMargins(0, 0, 0, 0);
     outer->addStretch(1);
     auto *row = new QHBoxLayout;
     row->addStretch(1);
+    const bool mobile = platform::isMobile();
     auto *card = new QFrame;
     card->setObjectName(QStringLiteral("Card"));
-    card->setFixedWidth(440);
+    if (mobile)
+        card->setMaximumWidth(440); // téléphone : la carte prend la largeur de l'écran
+    else
+        card->setFixedWidth(440);
     auto *v = new QVBoxLayout(card);
-    v->setContentsMargins(26, 22, 26, 22);
+    v->setContentsMargins(mobile ? 16 : 26, 22, mobile ? 16 : 26, 22);
     v->setSpacing(12);
     auto *title = new QLabel(QStringLiteral("TempTaff"));
     title->setStyleSheet(QStringLiteral("font-size: 20pt; font-weight: 800; color: %1;").arg(kAccent.name()));
     v->addWidget(title);
-    v->addWidget(ui::label(tr("Plateforme technique et synchronisation cloud — base 35h"), "Muted"));
+    auto *tagline = ui::label(tr("Plateforme technique et synchronisation cloud — base 35h"), "Muted");
+    tagline->setWordWrap(true);
+    v->addWidget(tagline);
 
     m_modeCloud = new QRadioButton(tr("Compte en ligne (base Firebase du site)"));
-    m_modeLocal = new QRadioButton(tr("Compte sur cet ordinateur (hors ligne)"));
+    m_modeLocal = new QRadioButton(mobile ? tr("Compte sur cet appareil (hors ligne)")
+                                          : tr("Compte sur cet ordinateur (hors ligne)"));
     m_modeCloud->setToolTip(tr("Les mêmes identifiants et PIN que sur le site TempTaff. Les données sont partagées."));
     m_modeLocal->setToolTip(tr("Pour travailler sans réseau. Les données restent dans un fichier sur ce PC ; "
                                "l'onglet Données permet de les exporter puis de les importer dans le compte en ligne."));
@@ -229,6 +244,8 @@ QWidget *TempTaffPage::buildLogin()
 
     auto *form = new QFormLayout;
     form->setVerticalSpacing(10);
+    if (mobile)
+        form->setRowWrapPolicy(QFormLayout::WrapAllRows);
     m_loginUser = new QLineEdit;
     m_loginUser->setPlaceholderText(tr("ex : theandre"));
     m_loginPin = new QLineEdit;
@@ -238,7 +255,7 @@ QWidget *TempTaffPage::buildLogin()
     form->addRow(tr("Identifiant"), m_loginUser);
     form->addRow(tr("Code PIN"), m_loginPin);
     v->addLayout(form);
-    m_remember = new QCheckBox(tr("Rester connecté sur ce PC"));
+    m_remember = new QCheckBox(mobile ? tr("Rester connecté sur ce téléphone") : tr("Rester connecté sur ce PC"));
     m_remember->setChecked(QSettings().value(QStringLiteral("temptaff/remember"), true).toBool());
     v->addWidget(m_remember);
     m_loginError = ui::label(QString());
@@ -246,15 +263,20 @@ QWidget *TempTaffPage::buildLogin()
     m_loginError->setWordWrap(true);
     m_loginError->hide();
     v->addWidget(m_loginError);
-    auto *buttons = new QHBoxLayout;
+    auto *buttons = new QBoxLayout(mobile ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     m_loginBtn = ui::button(tr("Connexion"), QString(), true);
     m_registerBtn = ui::button(tr("Créer un compte"));
     buttons->addWidget(m_loginBtn, 1);
     buttons->addWidget(m_registerBtn, 1);
     v->addLayout(buttons);
 
-    row->addWidget(card);
-    row->addStretch(1);
+    if (mobile) {
+        delete row->takeAt(0); // pas de marge élastique : la carte occupe toute la largeur
+        row->addWidget(card, 1);
+    } else {
+        row->addWidget(card);
+        row->addStretch(1);
+    }
     outer->addLayout(row);
     outer->addStretch(2);
 
@@ -308,7 +330,7 @@ void TempTaffPage::enterApp()
     m_stack->setCurrentIndex(1);
     m_userLabel->setText(m_store->user());
     ui::setPillState(m_modePill, m_store->mode() == Store::Mode::Cloud ? "ok" : "warn",
-                     m_store->mode() == Store::Mode::Cloud ? tr("En ligne · Firebase") : tr("Hors ligne · ce PC"));
+                     m_store->mode() == Store::Mode::Cloud ? tr("En ligne · Firebase") : (platform::isMobile() ? tr("Hors ligne · cet appareil") : tr("Hors ligne · ce PC")));
     setCurrentWeek(isoWeekKey(QDate::currentDate()));
     m_date->setDate(QDate::currentDate());
     cancelEdit();
@@ -376,12 +398,27 @@ QWidget *TempTaffPage::buildApp()
     auto *out = ui::button(tr("Déconnexion"));
     bar->addWidget(ui::label(QStringLiteral("👤")));
     bar->addWidget(m_userLabel);
-    bar->addWidget(m_modePill);
-    bar->addSpacing(12);
-    bar->addWidget(m_status, 1);
-    bar->addWidget(refresh);
-    bar->addWidget(out);
-    v->addLayout(bar);
+    if (platform::isMobile()) {
+        // Téléphone : boutons courts, mode et état de synchronisation sur une seconde ligne.
+        refresh->setText(QString());
+        refresh->setToolTip(tr("Actualiser"));
+        bar->addStretch(1);
+        bar->addWidget(refresh);
+        bar->addWidget(out);
+        v->addLayout(bar);
+        auto *second = new QHBoxLayout;
+        second->addWidget(m_modePill);
+        m_status->setWordWrap(true);
+        second->addWidget(m_status, 1);
+        v->addLayout(second);
+    } else {
+        bar->addWidget(m_modePill);
+        bar->addSpacing(12);
+        bar->addWidget(m_status, 1);
+        bar->addWidget(refresh);
+        bar->addWidget(out);
+        v->addLayout(bar);
+    }
     connect(refresh, &QPushButton::clicked, this, &TempTaffPage::refreshAll);
     connect(out, &QPushButton::clicked, this, &TempTaffPage::logout);
 
@@ -391,6 +428,7 @@ QWidget *TempTaffPage::buildApp()
         sa->setWidgetResizable(true);
         sa->setFrameShape(QFrame::NoFrame);
         sa->setWidget(w);
+        platform::enableTouchScrolling(sa);
         return sa;
     };
     m_tabs->addTab(wrap(buildWeekTab()), tr("🏠 Ma semaine"));
@@ -424,10 +462,21 @@ QWidget *TempTaffPage::buildWeekTab()
     auto *next = ui::button(QStringLiteral("▶"));
     auto *today = ui::button(tr("Cette semaine"));
     m_weekLabel = ui::label(QString(), "SectionTitle");
-    nav->addWidget(prev);
-    nav->addWidget(m_weekLabel, 1, Qt::AlignCenter);
-    nav->addWidget(today);
-    nav->addWidget(next);
+    const bool mobile = platform::isMobile();
+    if (mobile) {
+        // Téléphone : le nom de la semaine au-dessus des boutons.
+        m_weekLabel->setAlignment(Qt::AlignCenter);
+        m_weekLabel->setWordWrap(true);
+        v->addWidget(m_weekLabel);
+        nav->addWidget(prev);
+        nav->addWidget(today, 1);
+        nav->addWidget(next);
+    } else {
+        nav->addWidget(prev);
+        nav->addWidget(m_weekLabel, 1, Qt::AlignCenter);
+        nav->addWidget(today);
+        nav->addWidget(next);
+    }
     v->addLayout(nav);
     connect(prev, &QPushButton::clicked, this, [this] { setCurrentWeek(isoWeekKey(mondayOfWeek(m_week).addDays(-7))); });
     connect(next, &QPushButton::clicked, this, [this] { setCurrentWeek(isoWeekKey(mondayOfWeek(m_week).addDays(7))); });
@@ -439,10 +488,12 @@ QWidget *TempTaffPage::buildWeekTab()
     m_statReal = bigValue(QStringLiteral("0h00"), theme::text);
     m_statNight = bigValue(QStringLiteral("0h00"), theme::warning);
     m_statBalance = bigValue(QStringLiteral("-35h00"), theme::success);
+    const int statCols = mobile ? 2 : 4; // téléphone : 2 × 2
     stats->addWidget(statCard(tr("Total comptabilisé"), m_statCounted, tr("Objectif : 35h00")), 0, 0);
-    stats->addWidget(statCard(tr("Heures réelles"), m_statReal), 0, 1);
-    stats->addWidget(statCard(tr("Heures de nuit"), m_statNight), 0, 2);
-    stats->addWidget(statCard(tr("Bilan base 35h"), m_statBalance, tr("Solde de la semaine")), 0, 3);
+    stats->addWidget(statCard(tr("Heures réelles"), m_statReal), 1 / statCols, 1 % statCols);
+    stats->addWidget(statCard(tr("Heures de nuit"), m_statNight), 2 / statCols, 2 % statCols);
+    stats->addWidget(statCard(tr("Bilan base 35h"), m_statBalance, tr("Solde de la semaine")), 3 / statCols,
+                     3 % statCols);
     v->addLayout(stats);
 
     auto *form = new QGroupBox(tr("AJOUTER UNE ENTRÉE"));
@@ -482,13 +533,24 @@ QWidget *TempTaffPage::buildWeekTab()
     m_patch = new QPlainTextEdit;
     m_patch->setPlaceholderText(tr("Ex : 12x OXO Color Zoom, 6x Briteq Hawk (15ch)…"));
     m_patch->setFixedHeight(56);
-    auto add = [g](int r, int c, const QString &label, QWidget *field, int span = 1) {
+    // Téléphone : deux colonnes, remplies dans l'ordre (un champ large prend toute la ligne).
+    int mobileCell = 0;
+    auto add = [g, mobile, &mobileCell](int r, int c, const QString &label, QWidget *field, int span = 1) {
+        if (mobile) {
+            const int width = span > 1 ? 2 : 1;
+            if (width == 2 && mobileCell % 2)
+                ++mobileCell;
+            r = mobileCell / 2;
+            c = mobileCell % 2;
+            span = width;
+            mobileCell += width;
+        }
         g->addWidget(ui::label(label, "Muted"), r * 2, c, 1, span);
         g->addWidget(field, r * 2 + 1, c, 1, span);
     };
     add(0, 0, tr("Date"), m_date);
     add(0, 1, tr("Type d'entrée"), m_type);
-    add(0, 2, tr("Majoration nuit (22h-6h)"), m_night);
+    add(0, 2, mobile ? tr("Nuit (22h-6h)") : tr("Majoration nuit (22h-6h)"), m_night);
     add(0, 3, tr("Début"), m_start);
     add(0, 4, tr("Fin"), m_end);
     add(0, 5, tr("Pause"), m_break);
@@ -498,6 +560,7 @@ QWidget *TempTaffPage::buildWeekTab()
     add(2, 0, tr("Patch & notes (optionnel)"), m_patch, 6);
     fv->addLayout(g);
     m_preview = ui::label(QString(), "Muted");
+    m_preview->setWordWrap(true);
     fv->addWidget(m_preview);
     auto *btns = new QHBoxLayout;
     m_saveBtn = ui::button(tr("Enregistrer cette entrée"), QStringLiteral("save"), true);
@@ -735,8 +798,10 @@ QWidget *TempTaffPage::buildStatsTab()
 
     auto *solde = new QFrame;
     solde->setObjectName(QStringLiteral("Card"));
-    auto *sh = new QHBoxLayout(solde);
-    sh->setContentsMargins(20, 16, 20, 16);
+    const bool mobile = platform::isMobile();
+    const auto rowDirection = mobile ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+    auto *sh = new QBoxLayout(rowDirection, solde);
+    sh->setContentsMargins(mobile ? 14 : 20, 16, mobile ? 14 : 20, 16);
     auto *left = new QVBoxLayout;
     left->addWidget(ui::label(tr("SOLDE GLOBAL D'HEURES SUPP"), "SectionTitle"));
     left->addWidget(ui::label(tr("Différence exacte entre tes heures cumulées et la base de 35h (par semaine saisie)."),
@@ -789,11 +854,16 @@ QWidget *TempTaffPage::buildStatsTab()
         renderStats();
     });
     highlight(m_periodGroup->buttons());
-    top->addStretch(1);
     m_periodTotal = new QLabel;
-    top->addWidget(m_periodTotal);
-    bv->addLayout(top);
-    auto *exports = new QHBoxLayout;
+    if (mobile) {
+        bv->addLayout(top);
+        bv->addWidget(m_periodTotal);
+    } else {
+        top->addStretch(1);
+        top->addWidget(m_periodTotal);
+        bv->addLayout(top);
+    }
+    auto *exports = new QBoxLayout(rowDirection);
     auto *pdf = ui::button(tr("📄 Générer le PDF (heures supp)"));
     auto *csv = ui::button(tr("📥 Exporter en CSV (Excel)"));
     exports->addWidget(pdf);
@@ -802,7 +872,7 @@ QWidget *TempTaffPage::buildStatsTab()
     connect(pdf, &QPushButton::clicked, this, &TempTaffPage::exportPdf);
     connect(csv, &QPushButton::clicked, this, &TempTaffPage::exportCsv);
 
-    auto *charts = new QHBoxLayout;
+    auto *charts = new QBoxLayout(rowDirection);
     m_bars = new BarChart;
     charts->addWidget(m_bars, 2);
     auto *pie = new QVBoxLayout;
