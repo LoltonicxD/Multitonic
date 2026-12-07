@@ -151,16 +151,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Qt 6.7 et suivants publient Qt pour Android sous l'hôte « all_os » ; --autodesktop ajoute
+      # le Qt de bureau (Linux) dont la compilation croisée a besoin pour ses outils (moc, rcc…).
       - name: Installer Qt pour Android
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          host: 'linux'
-          target: 'android'
-          arch: 'android_arm64_v8a'
-          modules: 'qtmultimedia qtimageformats'
-          autodesktop: true
-          cache: true
+        run: |
+          python3 -m pip install --quiet "aqtinstall>=3.2"
+          python3 -m aqt install-qt all_os android 6.8.3 android_arm64_v8a \
+            -m qtmultimedia qtimageformats --autodesktop -O "$RUNNER_TEMP/Qt"
+          echo "QT_ROOT_DIR=$RUNNER_TEMP/Qt/6.8.3/android_arm64_v8a" >> "$GITHUB_ENV"
+          ls "$RUNNER_TEMP/Qt/6.8.3"
 
       - name: SDK, NDK et OpenSSL Android
         run: |
