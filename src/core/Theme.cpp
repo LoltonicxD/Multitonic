@@ -153,6 +153,13 @@ QToolTip { background: @raised; color: @text; border: 1px solid @border; padding
 #SidebarBrand { font-size: 15pt; font-weight: 700; color: @text; }
 #SidebarSection { color: @muted; font-size: 8pt; font-weight: 700; letter-spacing: 1px; padding: 14px 12px 4px 12px; }
 #SidebarVersion { color: @muted; font-size: 8pt; }
+QPushButton#SidebarGroup {
+    color: @muted; font-size: 8pt; font-weight: 700; letter-spacing: 1px; text-align: left;
+    padding: 12px 8px 4px 8px; border: none; border-radius: 0; background: transparent;
+}
+QPushButton#SidebarGroup:hover { color: @text; }
+QPushButton#SidebarGroup:disabled { color: @muted; }
+QToolButton#NavButton[favorite="true"] { color: @text; }
 QToolButton#NavButton {
     text-align: left; padding: 9px 12px; border-radius: 9px; border: none;
     color: @muted; background: transparent; font-weight: 600;
@@ -179,6 +186,12 @@ QGroupBox::title { subcontrol-origin: margin; left: 14px; top: 2px; padding: 0 4
 #ToolCard:hover { border: 1px solid @accent; background: @raised; }
 #ToolCardTitle { font-size: 13pt; font-weight: 700; }
 #ToolCardLink { color: @cyan; font-weight: 600; }
+#CategoryTitle { font-size: 14pt; font-weight: 700; color: @text; }
+QToolButton#FavStar { border: none; background: transparent; padding: 2px; border-radius: 8px; }
+QToolButton#FavStar:hover { background: @raised; }
+QLineEdit#SearchField { padding: 9px 12px; border-radius: 11px; font-size: 11pt; }
+QListWidget#SettingsNav { background: @surface; border: 1px solid @border; border-radius: 14px; padding: 6px; }
+QListWidget#SettingsNav::item { padding: 9px 10px; margin: 1px 0; font-weight: 600; }
 #ComingSoonCard { background: transparent; border: 1px dashed @border; border-radius: 16px; }
 
 /* ---------- Pastilles ---------- */

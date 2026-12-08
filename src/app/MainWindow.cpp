@@ -13,6 +13,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QKeyEvent>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QScreen>
 #include <QSettings>
@@ -103,6 +104,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     statusBar()->hide();
 
     connect(m_home, &HomePage::toolActivated, this, &MainWindow::showTool);
+    connect(AppEvents::instance(), &AppEvents::settingsRequested, this, [this](const QString &section) {
+        showSettings();
+        if (!section.isEmpty())
+            m_settings->showSection(section);
+    });
+    connect(AppEvents::instance(), &AppEvents::studioStreamSettingsRequested, this,
+            [this] { showTool(QStringLiteral("studio")); });
     connect(AppEvents::instance(), &AppEvents::openToolRequested, this,
             [this](const QString &id, const QStringList &files) {
                 showTool(id);
@@ -176,23 +184,94 @@ QWidget *MainWindow::buildSidebar()
     v->addSpacing(18);
 
     v->addWidget(addNavButton(tr("Accueil"), QStringLiteral("home"), 0));
-    v->addWidget(ui::label(tr("OUTILS"), "SidebarSection"));
-    for (const auto &tool : ToolRegistry::instance().tools())
-        if (!m_mobile || tool->availableOnMobile())
-            v->addWidget(addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id())));
-    if (m_mobile) {
-        // Téléphone : les outils qui demandent un ordinateur sont regroupés à part.
-        v->addSpacing(8);
-        v->addWidget(ui::label(tr("SUR ORDINATEUR"), "SidebarSection"));
-        for (const auto &tool : ToolRegistry::instance().tools())
-            if (!tool->availableOnMobile()) {
-                QToolButton *b = addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id()));
+
+    // Liste des outils : favoris puis familles repliables. Sur ordinateur elle défile
+    // si la fenêtre est trop basse (le menu du téléphone défile déjà en entier).
+    auto *list = new QWidget;
+    list->setObjectName(QStringLiteral("SidebarList"));
+    list->setAttribute(Qt::WA_StyledBackground);
+    list->setStyleSheet(QStringLiteral("#SidebarList { background: transparent; }"));
+    auto *lv = new QVBoxLayout(list);
+    lv->setContentsMargins(0, 0, 0, 0);
+    lv->setSpacing(2);
+
+    m_favorites = new QWidget;
+    m_favoritesLayout = new QVBoxLayout(m_favorites);
+    m_favoritesLayout->setContentsMargins(0, 0, 0, 0);
+    m_favoritesLayout->setSpacing(2);
+    lv->addWidget(m_favorites);
+    rebuildFavorites();
+
+    const QStringList collapsed = QSettings().value("sidebar/collapsed").toStringList();
+    auto addGroup = [&](const QString &id, const QString &title, const std::vector<Tool *> &tools, bool desktopOnly) {
+        if (tools.empty())
+            return;
+        auto *header = new QPushButton;
+        header->setObjectName(QStringLiteral("SidebarGroup"));
+        header->setCursor(Qt::PointingHandCursor);
+        header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        header->setCheckable(true);
+        header->setChecked(!collapsed.contains(id));
+        auto *box = new QWidget;
+        auto *bv = new QVBoxLayout(box);
+        bv->setContentsMargins(0, 0, 0, 0);
+        bv->setSpacing(2);
+        for (Tool *tool : tools) {
+            QToolButton *b = addNavButton(tool->name(), tool->iconName(), m_toolIndex.value(tool->id()));
+            if (desktopOnly) {
                 b->setToolTip(platform::desktopOnlyMessage());
                 b->setProperty("desktopOnly", true);
-                v->addWidget(b);
             }
+            bv->addWidget(b);
+        }
+        auto apply = [header, box, title](bool open) {
+            header->setText((open ? QStringLiteral("▾  ") : QStringLiteral("▸  ")) + title.toUpper());
+            box->setVisible(open);
+        };
+        apply(header->isChecked());
+        connect(header, &QPushButton::toggled, this, [apply, id](bool open) {
+            apply(open);
+            QSettings st;
+            QStringList c = st.value("sidebar/collapsed").toStringList();
+            c.removeAll(id);
+            if (!open)
+                c.append(id);
+            st.setValue("sidebar/collapsed", c);
+        });
+        lv->addWidget(header);
+        lv->addWidget(box);
+    };
+    std::vector<Tool *> desktopOnly;
+    for (const ToolCategory &cat : ToolRegistry::categories()) {
+        std::vector<Tool *> tools;
+        for (Tool *t : ToolRegistry::instance().toolsIn(cat.id)) {
+            if (!m_mobile || t->availableOnMobile())
+                tools.push_back(t);
+            else
+                desktopOnly.push_back(t); // téléphone : outils qui demandent un ordinateur, à part
+        }
+        addGroup(cat.id, cat.name, tools, false);
     }
-    v->addStretch();
+    addGroup(QStringLiteral("desktop"), tr("Sur ordinateur"), desktopOnly, true);
+    lv->addStretch();
+
+    if (m_mobile) {
+        v->addWidget(list);
+    } else {
+        auto *scroll = new QScrollArea;
+        scroll->setObjectName(QStringLiteral("SidebarScroll"));
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setStyleSheet(QStringLiteral("QScrollArea#SidebarScroll, QScrollArea#SidebarScroll > QWidget > QWidget"
+                                             " { background: transparent; }"));
+        scroll->setWidget(list);
+        v->addWidget(scroll, 1);
+    }
+    connect(AppEvents::instance(), &AppEvents::favoritesChanged, this, &MainWindow::rebuildFavorites,
+            Qt::QueuedConnection);
+    if (m_mobile)
+        v->addStretch();
     m_settingsButton = addNavButton(tr("Paramètres"), QStringLiteral("settings"), m_pages->indexOf(m_settings));
     v->addWidget(m_settingsButton);
     v->addSpacing(8);
@@ -216,6 +295,42 @@ QToolButton *MainWindow::addNavButton(const QString &text, const QString &icon, 
     m_nav->addButton(b, pageIndex);
     connect(b, &QToolButton::clicked, this, [this, pageIndex] { showPage(pageIndex); });
     return b;
+}
+
+void MainWindow::rebuildFavorites()
+{
+    // Raccourcis vers les outils épinglés (non cochables : l'outil reste coché dans sa famille).
+    while (QLayoutItem *item = m_favoritesLayout->takeAt(0)) {
+        if (QWidget *w = item->widget())
+            w->deleteLater();
+        delete item;
+    }
+    const QStringList favs = ToolRegistry::favorites();
+    m_favorites->setVisible(!favs.isEmpty());
+    if (favs.isEmpty())
+        return;
+    auto *title = new QPushButton;
+    title->setObjectName(QStringLiteral("SidebarGroup"));
+    title->setText(QStringLiteral("★  ") + tr("FAVORIS"));
+    title->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    title->setEnabled(false);
+    m_favoritesLayout->addWidget(title);
+    for (const QString &id : favs) {
+        Tool *tool = ToolRegistry::instance().find(id);
+        if (!tool)
+            continue;
+        auto *b = new QToolButton;
+        b->setObjectName(QStringLiteral("NavButton"));
+        b->setProperty("favorite", true);
+        b->setText(QStringLiteral(" ") + tool->name());
+        b->setIcon(icons::icon(tool->iconName(), tool->accentColor()));
+        b->setIconSize(QSize(18, 18));
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        connect(b, &QToolButton::clicked, this, [this, id] { showTool(id); });
+        m_favoritesLayout->addWidget(b);
+    }
 }
 
 void MainWindow::showPage(int index)

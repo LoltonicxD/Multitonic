@@ -8,6 +8,7 @@
 #include "tools/converter/ConversionSettings.h"
 
 #include <QDateTime>
+#include <QSettings>
 #include <QtTest>
 
 using namespace mt;
@@ -49,6 +50,41 @@ private slots:
         QVERIFY(!platform::isMobile() || qEnvironmentVariableIntValue("MULTITONIC_MOBILE") == 1);
         QVERIFY(platform::canRunExternalTools());
         QCOMPARE(platform::fontScale(), 1.0);
+    }
+
+    void toolCategoriesAndSearch()
+    {
+        // Chaque outil est rangé dans une famille (aucun dans « Autres outils »).
+        ToolRegistry::registerBuiltinTools();
+        const auto &reg = ToolRegistry::instance();
+        for (const auto &tool : reg.tools())
+            QVERIFY2(ToolRegistry::categoryOf(tool->id()) != QLatin1String("other"), qPrintable(tool->id()));
+        QCOMPARE(reg.toolsIn(QStringLiteral("audio")).size(), size_t(2));
+        // Recherche sans tenir compte des majuscules ni des accents.
+        QVERIFY(ToolRegistry::matches(*reg.find(QStringLiteral("editor")), QStringLiteral("MONTAGE")));
+        QVERIFY(ToolRegistry::matches(*reg.find(QStringLiteral("photo")), QStringLiteral("editeur")));
+        QVERIFY(ToolRegistry::matches(*reg.find(QStringLiteral("document")), QStringLiteral("pdf word")));
+        QVERIFY(ToolRegistry::matches(*reg.find(QStringLiteral("audioconv")), QStringLiteral("audio")));
+        QVERIFY(!ToolRegistry::matches(*reg.find(QStringLiteral("temptaff")), QStringLiteral("montage")));
+    }
+
+    void favoritesArePersisted()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("MultitonicTests"));
+        QCoreApplication::setApplicationName(QStringLiteral("tst_core"));
+        QSettings().remove(QStringLiteral("home/favorites"));
+        ToolRegistry::registerBuiltinTools();
+        QVERIFY(ToolRegistry::favorites().isEmpty());
+        ToolRegistry::setFavorite(QStringLiteral("temptaff"), true);
+        ToolRegistry::setFavorite(QStringLiteral("editor"), true);
+        ToolRegistry::setFavorite(QStringLiteral("editor"), true); // pas de doublon
+        QCOMPARE(ToolRegistry::favorites(), QStringList({"temptaff", "editor"}));
+        ToolRegistry::setFavorite(QStringLiteral("temptaff"), false);
+        QCOMPARE(ToolRegistry::favorites(), QStringList({"editor"}));
+        // Un identifiant inconnu (outil retiré) est ignoré.
+        QSettings().setValue(QStringLiteral("home/favorites"), QStringList({"ancien-outil", "editor"}));
+        QCOMPARE(ToolRegistry::favorites(), QStringList({"editor"}));
+        QSettings().remove(QStringLiteral("home/favorites"));
     }
 
     void parsesProbeOutput()

@@ -14,6 +14,12 @@
 #include "tools/schema/SchemaTool.h"
 #include "tools/studio/StudioTool.h"
 #include "tools/temptaff/TempTaffTool.h"
+#include "core/AppEvents.h"
+
+#include <QHash>
+#include <QSettings>
+
+#include <algorithm>
 
 namespace mt {
 
@@ -56,6 +62,110 @@ Tool *ToolRegistry::find(const QString &id) const
         if (t->id() == id)
             return t.get();
     return nullptr;
+}
+
+QList<ToolCategory> ToolRegistry::categories()
+{
+    return {
+        {QStringLiteral("video"), QObject::tr("Vidéo"),
+         QObject::tr("Ranger, monter, convertir et récupérer vos vidéos."), QStringLiteral("film")},
+        {QStringLiteral("audio"), QObject::tr("Audio"),
+         QObject::tr("Enregistrer, éditer et convertir le son."), QStringLiteral("music")},
+        {QStringLiteral("image"), QObject::tr("Image"),
+         QObject::tr("Retoucher, détourer et redimensionner vos images."), QStringLiteral("image")},
+        {QStringLiteral("live"), QObject::tr("Scène et diffusion"),
+         QObject::tr("Direct multi-plateformes, plans de feu et régie."), QStringLiteral("sliders")},
+        {QStringLiteral("work"), QObject::tr("Travail et documents"),
+         QObject::tr("Suivi d'heures et conversion de documents."), QStringLiteral("utilities/file-text")},
+        {QStringLiteral("other"), QObject::tr("Autres outils"), QString(), QStringLiteral("sparkles")},
+    };
+}
+
+QString ToolRegistry::categoryOf(const QString &toolId)
+{
+    static const QHash<QString, QString> map = {
+        {QStringLiteral("library"), QStringLiteral("video")},
+        {QStringLiteral("editor"), QStringLiteral("video")},
+        {QStringLiteral("converter"), QStringLiteral("video")},
+        {QStringLiteral("downloader"), QStringLiteral("video")},
+        {QStringLiteral("audio"), QStringLiteral("audio")},
+        {QStringLiteral("audioconv"), QStringLiteral("audio")},
+        {QStringLiteral("photo"), QStringLiteral("image")},
+        {QStringLiteral("removebg"), QStringLiteral("image")},
+        {QStringLiteral("resizer"), QStringLiteral("image")},
+        {QStringLiteral("fillkey"), QStringLiteral("image")},
+        {QStringLiteral("studio"), QStringLiteral("live")},
+        {QStringLiteral("schema"), QStringLiteral("live")},
+        {QStringLiteral("temptaff"), QStringLiteral("work")},
+        {QStringLiteral("document"), QStringLiteral("work")},
+    };
+    return map.value(toolId, QStringLiteral("other"));
+}
+
+std::vector<Tool *> ToolRegistry::toolsIn(const QString &categoryId) const
+{
+    std::vector<Tool *> out;
+    for (const auto &t : m_tools)
+        if (categoryOf(t->id()) == categoryId)
+            out.push_back(t.get());
+    return out;
+}
+
+QStringList ToolRegistry::favorites()
+{
+    QStringList ids = QSettings().value(QStringLiteral("home/favorites")).toStringList();
+    // Un outil retiré d'une version à l'autre disparaît simplement des favoris.
+    if (!instance().m_tools.empty())
+        ids.erase(std::remove_if(ids.begin(), ids.end(), [](const QString &id) { return !instance().find(id); }),
+                  ids.end());
+    return ids;
+}
+
+bool ToolRegistry::isFavorite(const QString &toolId)
+{
+    return favorites().contains(toolId);
+}
+
+void ToolRegistry::setFavorite(const QString &toolId, bool favorite)
+{
+    QStringList ids = favorites();
+    if (favorite == ids.contains(toolId))
+        return;
+    if (favorite)
+        ids.append(toolId);
+    else
+        ids.removeAll(toolId);
+    QSettings().setValue(QStringLiteral("home/favorites"), ids);
+    emit AppEvents::instance()->favoritesChanged();
+}
+
+namespace {
+QString fold(const QString &text)
+{
+    const QString d = text.normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(d.size());
+    for (const QChar c : d)
+        if (c.category() != QChar::Mark_NonSpacing)
+            out.append(c.toLower());
+    return out;
+}
+} // namespace
+
+bool ToolRegistry::matches(const Tool &tool, const QString &query)
+{
+    const QStringList words = fold(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (words.isEmpty())
+        return true;
+    QString category;
+    for (const ToolCategory &c : categories())
+        if (c.id == categoryOf(tool.id()))
+            category = c.name;
+    const QString haystack = fold(tool.name() + QLatin1Char(' ') + tool.description() + QLatin1Char(' ') + category);
+    for (const QString &w : words)
+        if (!haystack.contains(w))
+            return false;
+    return true;
 }
 
 } // namespace mt

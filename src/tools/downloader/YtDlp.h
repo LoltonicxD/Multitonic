@@ -15,6 +15,9 @@ QString binaryName();
 QUrl downloadUrl();
 // Emplacement où Multitonic installe sa propre copie.
 QString installedPath();
+// Exécutable choisi dans les Paramètres (vide = détection automatique).
+QString customPath();
+void setCustomPath(const QString &path);
 // Chemin de l'exécutable à utiliser, ou chaîne vide s'il est introuvable.
 QString executable();
 // Environnement des processus yt-dlp (sortie en UTF-8).

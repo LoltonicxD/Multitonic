@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
 
@@ -46,8 +47,24 @@ QString installedPath()
     return QDir(toolsDirectory()).filePath(binaryName());
 }
 
+QString customPath()
+{
+    return QSettings().value(QStringLiteral("downloader/ytdlpPath")).toString();
+}
+
+void setCustomPath(const QString &path)
+{
+    if (path.trimmed().isEmpty())
+        QSettings().remove(QStringLiteral("downloader/ytdlpPath"));
+    else
+        QSettings().setValue(QStringLiteral("downloader/ytdlpPath"), QDir::fromNativeSeparators(path.trimmed()));
+}
+
 QString executable()
 {
+    const QString custom = customPath();
+    if (!custom.isEmpty() && QFileInfo(custom).isExecutable())
+        return custom;
     const QString own = installedPath();
     if (QFileInfo(own).isExecutable())
         return own;

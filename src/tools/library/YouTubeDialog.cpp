@@ -242,6 +242,9 @@ YouTubeDialog::YouTubeDialog(const QString &videoPath, const QString &title, con
     QSettings st;
     m_privacy->setCurrentIndex(qMax(0, m_privacy->findData(st.value("youtube/privacy", "private").toString())));
     m_category->setCurrentIndex(qMax(0, m_category->findData(st.value("youtube/category", "22").toString())));
+    // Valeurs par défaut saisies dans Paramètres → Comptes et clés.
+    m_description->setPlainText(st.value("youtube/defaultDescription").toString());
+    m_tags->setText(st.value("youtube/defaultTags").toString());
 
     connect(m_title, &QLineEdit::textChanged, this, &YouTubeDialog::updateState);
     connect(m_schedule, &QCheckBox::toggled, this, &YouTubeDialog::updateState);

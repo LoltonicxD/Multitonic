@@ -22,6 +22,10 @@ struct FirebaseConfig
     QString baseUrl = QStringLiteral("https://firestore.googleapis.com/v1"); // remplacé dans les tests
 };
 
+// Projet choisi dans les Paramètres (par défaut : la base du site TempTaff).
+FirebaseConfig loadFirebaseConfig();
+void saveFirebaseConfig(const FirebaseConfig &config);
+
 // Conversion JSON <-> valeurs typées de l'API REST Firestore
 // (mêmes types que le SDK web : entier -> integerValue, décimal -> doubleValue…).
 QJsonObject toFirestoreValue(const QJsonValue &value);

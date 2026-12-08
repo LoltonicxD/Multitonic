@@ -105,6 +105,10 @@ StudioPage::StudioPage(QWidget *parent) : ToolPage(parent)
 {
     setObjectName(QStringLiteral("PageRoot"));
     m_settings = StudioSettings::load();
+    // Paramètres de Multitonic → « Clés de diffusion » : ouvre la page Diffusion des réglages du studio
+    // (en différé, une fois la page du studio affichée).
+    connect(AppEvents::instance(), &AppEvents::studioStreamSettingsRequested, this,
+            [this] { openSettings(QStringLiteral("stream")); }, Qt::QueuedConnection);
     m_model = new StudioModel(this);
     m_model->swapAfterTransition = m_settings.general.swapScenesAfterTransition;
     m_mixer = new AudioMixer(this);

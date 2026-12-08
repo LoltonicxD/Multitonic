@@ -7,6 +7,7 @@ class QButtonGroup;
 class QLabel;
 class QStackedWidget;
 class QToolButton;
+class QVBoxLayout;
 
 namespace mt {
 
@@ -33,6 +34,7 @@ private:
     QWidget *buildSidebar();
     QToolButton *addNavButton(const QString &text, const QString &icon, int pageIndex);
     void showPage(int index);
+    void rebuildFavorites();
     // Téléphone : barre du haut (menu, titre) et menu latéral escamotable.
     QWidget *buildMobileBar();
     void setDrawerOpen(bool open);
@@ -51,6 +53,8 @@ private:
     QWidget *m_scrim = nullptr;
     QLabel *m_mobileTitle = nullptr;
     QToolButton *m_backButton = nullptr;
+    QWidget *m_favorites = nullptr;
+    QVBoxLayout *m_favoritesLayout = nullptr;
 };
 
 } // namespace mt
