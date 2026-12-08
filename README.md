@@ -8,6 +8,11 @@ Rangez, convertissez et montez vos vidéos au même endroit.</p>
 
 ![Accueil](docs/screenshots/accueil.png)
 
+Les outils sont **rangés par famille** (Vidéo, Audio, Image, Scène et diffusion, Travail et documents) sur
+l'accueil et dans le menu latéral (familles repliables). Une **barre de recherche** retrouve un outil par son nom
+ou sa description (Entrée ouvre le premier résultat), et l'**étoile ☆** d'une carte l'épingle en **favori** en
+haut de l'accueil et du menu.
+
 ## Outils
 
 ### 🎞️ Dépôt de médias
@@ -369,11 +374,19 @@ en deux images.
   le site » pour le mettre en ligne (GitHub Pages, Firebase Hosting…).
 
 ### ⚙️ Paramètres
+Rangés en rubriques (liste à gauche, ou liste déroulante sur téléphone) ; toutes vos données personnelles se
+saisissent ici :
 - **Apparence** : thème sombre, clair ou celui du système, 7 couleurs d'accent, taille du texte, interface compacte.
   Les changements s'appliquent immédiatement.
+- **Comptes et clés** : identifiants Google Cloud **YouTube** (ID client, secret), **valeurs par défaut des
+  publications** (description, mots-clés, visibilité, catégorie), **base Firebase de TempTaff** (ID du projet et
+  clé web) et résumé des **destinations et clés de diffusion** du studio (bouton « Modifier » vers ses réglages).
+  Les secrets sont chiffrés sous Windows (DPAPI).
+- **Programmes** : dossier de **FFmpeg**, exécutable **yt-dlp** et **LibreOffice** (détection automatique ou
+  chemin choisi), avec leur état.
+- **Dossiers** : dossier du **dépôt de médias**, emplacement de la base de données et des programmes téléchargés.
 - **Mises à jour** : bouton « Rechercher une mise à jour ». Sous Windows, « Mettre à jour » télécharge le nouvel
   installeur, l'installe et relance Multitonic. Vérification automatique au démarrage (désactivable).
-- **FFmpeg**, dossier du dépôt de médias et compte **YouTube**.
 
 ![Thème clair](docs/screenshots/theme-clair.png)
 
@@ -385,7 +398,7 @@ Multitonic n'embarque aucun identifiant Google : chacun utilise son propre proje
 2. *API et services → Bibliothèque* : activez **YouTube Data API v3**.
 3. *Écran de consentement OAuth* : type **Externe**, puis ajoutez votre adresse Google dans **Utilisateurs test**.
 4. *Identifiants → Créer des identifiants → ID client OAuth*, type **Application de bureau**.
-5. Dans Multitonic (*Paramètres → Publication YouTube* ou la fenêtre « Publier »), collez l'**ID client** et le
+5. Dans Multitonic (*Paramètres → Comptes et clés* ou la fenêtre « Publier »), collez l'**ID client** et le
    **secret client**, puis « Se connecter à YouTube » : le navigateur s'ouvre, vous autorisez, c'est fini.
 
 La connexion utilise OAuth 2.0 avec redirection locale (`http://127.0.0.1:<port>`) et PKCE ; le jeton de

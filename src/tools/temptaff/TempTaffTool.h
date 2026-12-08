@@ -153,8 +153,6 @@ private:
     QPushButton *m_rankOver;
     QTableWidget *m_ranking;
     // Données
-    QLineEdit *m_projectId;
-    QLineEdit *m_apiKey;
 
     QTimer *m_poll;
 };

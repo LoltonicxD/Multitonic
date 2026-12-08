@@ -1,4 +1,5 @@
 #include "tools/temptaff/TempTaffTool.h"
+#include "core/AppEvents.h"
 
 #include "core/Theme.h"
 #include "core/Platform.h"
@@ -127,9 +128,7 @@ TempTaffPage::TempTaffPage(QWidget *parent)
 {
     setObjectName(QStringLiteral("PageRoot"));
     QSettings st;
-    const FirebaseConfig defaults;
-    m_config.projectId = st.value(QStringLiteral("temptaff/projectId"), defaults.projectId).toString();
-    m_config.apiKey = st.value(QStringLiteral("temptaff/apiKey"), defaults.apiKey).toString();
+    m_config = loadFirebaseConfig();
 
     const bool mobile = platform::isMobile();
     auto *root = new QVBoxLayout(this);
@@ -1073,42 +1072,39 @@ QWidget *TempTaffPage::buildDataTab()
     connect(open, &QPushButton::clicked, this, &TempTaffPage::openWebVersion);
     connect(save, &QPushButton::clicked, this, &TempTaffPage::saveWebVersion);
 
+    // La base Firebase se règle dans Paramètres → Comptes et clés (un seul endroit pour les clés).
     auto *fb = new QGroupBox(tr("BASE FIREBASE"));
-    auto *ff = new QFormLayout(fb);
-    m_projectId = new QLineEdit(m_config.projectId);
-    m_apiKey = new QLineEdit(m_config.apiKey);
-    ff->addRow(tr("Projet"), m_projectId);
-    ff->addRow(tr("Clé web (apiKey)"), m_apiKey);
-    auto *fbButtons = new QHBoxLayout;
-    auto *apply = ui::button(tr("Appliquer"));
-    auto *reset = ui::button(tr("Rétablir la base du site"));
-    fbButtons->addWidget(apply);
-    fbButtons->addWidget(reset);
-    fbButtons->addStretch(1);
-    ff->addRow(fbButtons);
+    auto *fv = new QVBoxLayout(fb);
+    auto *fbInfo = ui::label(QString(), "Muted");
+    fbInfo->setWordWrap(true);
+    auto showConfig = [fbInfo](const FirebaseConfig &c) {
+        fbInfo->setText(tr("Projet utilisé : <b>%1</b>%2. Le projet et la clé web se modifient dans les Paramètres, "
+                           "rubrique « Comptes et clés ».")
+                            .arg(c.projectId.toHtmlEscaped(),
+                                 c.projectId == FirebaseConfig{}.projectId ? tr(" (base du site TempTaff)") : QString()));
+    };
+    showConfig(m_config);
+    fv->addWidget(fbInfo);
+    auto *openSettings = ui::button(tr("Ouvrir les Paramètres"), QStringLiteral("settings"));
+    openSettings->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    fv->addWidget(openSettings);
     auto *sec = ui::label(tr("Sécurité : les PIN des comptes créés par le site sont enregistrés tels quels dans "
                              "Firebase. Vérifie les règles Firestore de ton projet (console Firebase) pour que "
                              "personne ne puisse lire la collection « users »."),
                           "Muted");
     sec->setWordWrap(true);
-    ff->addRow(sec);
+    fv->addWidget(sec);
     v->addWidget(fb);
-    auto applyConfig = [this](const FirebaseConfig &c) {
-        QSettings st;
-        st.setValue(QStringLiteral("temptaff/projectId"), c.projectId);
-        st.setValue(QStringLiteral("temptaff/apiKey"), c.apiKey);
-        m_projectId->setText(c.projectId);
-        m_apiKey->setText(c.apiKey);
-        setFirebaseConfig(c);
+    connect(openSettings, &QPushButton::clicked, this,
+            [] { emit AppEvents::instance()->settingsRequested(QStringLiteral("accounts")); });
+    connect(AppEvents::instance(), &AppEvents::temptaffConfigChanged, this, [this, showConfig] {
+        const FirebaseConfig c = loadFirebaseConfig();
+        showConfig(c);
+        if (c.projectId == m_config.projectId && c.apiKey == m_config.apiKey)
+            return;
         QSettings().remove(QStringLiteral("temptaff/user"));
-    };
-    connect(apply, &QPushButton::clicked, this, [this, applyConfig] {
-        FirebaseConfig c = m_config;
-        c.projectId = m_projectId->text().trimmed();
-        c.apiKey = m_apiKey->text().trimmed();
-        applyConfig(c);
+        setFirebaseConfig(c);
     });
-    connect(reset, &QPushButton::clicked, this, [applyConfig] { applyConfig(FirebaseConfig{}); });
     v->addStretch(1);
     return w;
 }

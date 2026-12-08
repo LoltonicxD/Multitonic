@@ -7,11 +7,33 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSettings>
 #include <QUrlQuery>
 
 #include <cmath>
 
 namespace mt::temptaff {
+
+FirebaseConfig loadFirebaseConfig()
+{
+    QSettings st;
+    const FirebaseConfig defaults;
+    FirebaseConfig c;
+    c.projectId = st.value(QStringLiteral("temptaff/projectId"), defaults.projectId).toString().trimmed();
+    c.apiKey = st.value(QStringLiteral("temptaff/apiKey"), defaults.apiKey).toString().trimmed();
+    if (c.projectId.isEmpty())
+        c.projectId = defaults.projectId;
+    if (c.apiKey.isEmpty())
+        c.apiKey = defaults.apiKey;
+    return c;
+}
+
+void saveFirebaseConfig(const FirebaseConfig &config)
+{
+    QSettings st;
+    st.setValue(QStringLiteral("temptaff/projectId"), config.projectId.trimmed());
+    st.setValue(QStringLiteral("temptaff/apiKey"), config.apiKey.trimmed());
+}
 
 QJsonObject toFirestoreValue(const QJsonValue &v)
 {
