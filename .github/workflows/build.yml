@@ -201,7 +201,12 @@ jobs:
             -DQT_HOST_PATH="$HOST" \
             -DANDROID_SDK_ROOT="$ANDROID_SDK" -DANDROID_NDK_ROOT="$ANDROID_NDK" \
             -DANDROID_OPENSSL_DIR="$RUNNER_TEMP/android_openssl"
-          cmake --build build-android --target apk
+          cmake --build build-android --target Multitonic TempTaff
+          # Un APK après l'autre : deux Gradle en parallèle téléchargent tout deux fois et Maven
+          # Central répond alors « 429 Too Many Requests ». Une nouvelle tentative si ça arrive quand même.
+          for APP in Multitonic TempTaff; do
+            cmake --build build-android --target "${APP}_make_apk" || { sleep 30; cmake --build build-android --target "${APP}_make_apk"; }
+          done
 
       # Signature : avec la clé du dépôt si elle est configurée (secrets ANDROID_KEYSTORE_BASE64,
       # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), sinon avec une clé

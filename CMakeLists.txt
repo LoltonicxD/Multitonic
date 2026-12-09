@@ -17,6 +17,9 @@ if(ANDROID)
     # (le montage vidéo demande FFmpeg et reste réservé à l'ordinateur).
     set(MULTITONIC_BUILD_TESTS OFF CACHE BOOL "Compiler les tests unitaires")
     set(MULTITONIC_WITH_WHISPER OFF CACHE BOOL "Sous-titres automatiques (whisper.cpp)")
+    # Deux APK (Multitonic et TempTaff) : chacun son dossier android-build-<cible>, sinon
+    # les deux projets Gradle s'écrivent l'un sur l'autre dans « android-build ».
+    set(QT_USE_TARGET_ANDROID_BUILD_DIR ON)
 endif()
 
 option(MULTITONIC_BUILD_TESTS "Compiler les tests unitaires" ON)
