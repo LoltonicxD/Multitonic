@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/temptaff_app">
+        <file alias="logo.svg">../../resources/temptaff_app/logo.svg</file>
+    </qresource>
+</RCC>

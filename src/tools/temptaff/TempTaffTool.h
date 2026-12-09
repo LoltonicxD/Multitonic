@@ -44,7 +44,8 @@ class TempTaffPage : public ToolPage
 {
     Q_OBJECT
 public:
-    explicit TempTaffPage(QWidget *parent = nullptr);
+    // showHeader = false : pas d'en-tête de page (l'application TempTaff autonome a sa propre barre).
+    explicit TempTaffPage(QWidget *parent = nullptr, bool showHeader = true);
 
     temptaff::Store *store() const { return m_store; }
     // Remplace la configuration Firebase (tests, autre projet). Déconnecte la session.

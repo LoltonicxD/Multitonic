@@ -372,6 +372,21 @@ en deux images.
   les règles Firebase bloquent.
 - Le **site web** (un seul fichier, `web/temptaff/index.html`) est embarqué : « Ouvrir le site » ou « Enregistrer
   le site » pour le mettre en ligne (GitHub Pages, Firebase Hosting…).
+- Existe aussi en **application à part entière** (voir ci-dessous).
+
+## Application TempTaff autonome
+
+TempTaff s'installe aussi seul, sans Multitonic : `TempTaff-Setup.exe` (Windows) et `TempTaff-Android.apk`
+(téléphone, à côté de Multitonic), publiés dans chaque Release. Même écran que l'outil, mêmes comptes et même
+base Firebase que le site, plus :
+
+- un bouton **« Mise à jour »** en haut de la fenêtre : il cherche la dernière version sur GitHub, puis la
+  télécharge et l'installe (Windows, TempTaff redémarre tout seul) ou ouvre l'APK (Android) ;
+- une recherche discrète au démarrage (désactivable) ;
+- des **réglages** : base Firebase, mises à jour, thème sombre / clair ;
+- au premier lancement, le compte, la base Firebase et l'apparence déjà réglés dans Multitonic sont repris.
+
+Code : `src/temptaff_app/` (fenêtre et `main`), qui réutilise la bibliothèque `multitonic_core`.
 
 ### ⚙️ Paramètres
 Rangés en rubriques (liste à gauche, ou liste déroulante sur téléphone) ; toutes vos données personnelles se
@@ -417,7 +432,8 @@ Chaque push sur `main` et chaque pull request lance le workflow **Build** (ongle
 L'artefact **Multitonic-Windows** contient :
 
 - `Multitonic-Setup.exe` : installeur (choix du dossier, raccourcis Bureau et menu Démarrer) ;
-- `Multitonic-portable.zip` : version portable, sans installation.
+- `Multitonic-portable.zip` : version portable, sans installation ;
+- `TempTaff-Setup.exe` et `TempTaff-portable.zip` : l'application TempTaff seule.
 
 FFmpeg est inclus dans les deux.
 
