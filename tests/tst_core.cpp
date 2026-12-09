@@ -299,6 +299,30 @@ private slots:
         QVERIFY(Updater::describeError(403, QString()).contains(QStringLiteral("403")));
     }
 
+    void updaterFollowsProduct()
+    {
+        // L'application TempTaff autonome cherche ses propres fichiers dans la même release.
+        const QByteArray json =
+            "{\"tag_name\":\"v0.16.0\",\"assets\":["
+            "{\"name\":\"Multitonic-Setup.exe\",\"browser_download_url\":\"https://x/mt\",\"size\":1},"
+            "{\"name\":\"TempTaff-Setup.exe\",\"browser_download_url\":\"https://x/tt\",\"size\":2},"
+            "{\"name\":\"TempTaff-Android.apk\",\"browser_download_url\":\"https://x/tt-apk\",\"size\":3},"
+            "{\"name\":\"Multitonic-Android.apk\",\"browser_download_url\":\"https://x/mt-apk\",\"size\":4}]}";
+        QCOMPARE(Updater::parseRelease(json).installerUrl, QStringLiteral("https://x/mt"));
+        Updater::setProduct(QStringLiteral("TempTaff"));
+        const Updater::Release r = Updater::parseRelease(json);
+        const Updater::Release web = Updater::releaseFromLatestUrl(
+            QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases/tag/v0.16.0"));
+        Updater::setProduct(QStringLiteral("Multitonic"));
+        QCOMPARE(r.installerUrl, QStringLiteral("https://x/tt"));
+        QCOMPARE(r.installerSize, qint64(2));
+        QCOMPARE(r.apkUrl, QStringLiteral("https://x/tt-apk"));
+        QCOMPARE(web.installerUrl,
+                 QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases/download/v0.16.0/TempTaff-Setup.exe"));
+        QCOMPARE(web.apkUrl,
+                 QStringLiteral("https://github.com/LoltonicxD/Multitonic/releases/download/v0.16.0/TempTaff-Android.apk"));
+    }
+
     void styleSheetsHaveNoUnresolvedVariables()
     {
         for (int mode : {0, 1}) {

@@ -88,12 +88,24 @@ jobs:
           Copy-Item ort-dl/LICENSE "$dist/ONNXRUNTIME-LICENSE.txt"
           Compress-Archive -Path "$dist/*" -DestinationPath dist/Multitonic-portable.zip
 
+      # Application TempTaff autonome : seulement Qt (ni FFmpeg ni ONNX Runtime).
+      - name: Assemblage TempTaff
+        shell: pwsh
+        run: |
+          $dist = "dist/TempTaff"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item build/TempTaff.exe $dist/
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist/TempTaff.exe"
+          Compress-Archive -Path "$dist/*" -DestinationPath dist/TempTaff-portable.zip
+
       - name: Installeur (Inno Setup)
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
           $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging/windows/multitonic.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging/windows/temptaff.iss
 
       - name: Publier les artefacts
         uses: actions/upload-artifact@v4
@@ -102,6 +114,8 @@ jobs:
           path: |
             dist/Multitonic-Setup.exe
             dist/Multitonic-portable.zip
+            dist/TempTaff-Setup.exe
+            dist/TempTaff-portable.zip
           if-no-files-found: error
 
       # Publication : une étiquette v* poussée à la main, ou automatiquement quand une
@@ -132,6 +146,8 @@ jobs:
           files: |
             dist/Multitonic-Setup.exe
             dist/Multitonic-portable.zip
+            dist/TempTaff-Setup.exe
+            dist/TempTaff-portable.zip
 
   # -------------------------------------------------------------------------
   # Android (téléphones arm64 : Google Pixel 9, Pixel 11…). Indépendant du job
@@ -185,7 +201,12 @@ jobs:
             -DQT_HOST_PATH="$HOST" \
             -DANDROID_SDK_ROOT="$ANDROID_SDK" -DANDROID_NDK_ROOT="$ANDROID_NDK" \
             -DANDROID_OPENSSL_DIR="$RUNNER_TEMP/android_openssl"
-          cmake --build build-android --target apk
+          cmake --build build-android --target Multitonic TempTaff
+          # Un APK après l'autre : deux Gradle en parallèle téléchargent tout deux fois et Maven
+          # Central répond alors « 429 Too Many Requests ». Une nouvelle tentative si ça arrive quand même.
+          for APP in Multitonic TempTaff; do
+            cmake --build build-android --target "${APP}_make_apk" || { sleep 30; cmake --build build-android --target "${APP}_make_apk"; }
+          done
 
       # Signature : avec la clé du dépôt si elle est configurée (secrets ANDROID_KEYSTORE_BASE64,
       # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), sinon avec une clé
@@ -197,30 +218,41 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          UNSIGNED=$(find build-android -name '*release-unsigned.apk' | head -n 1)
-          [ -n "$UNSIGNED" ] || UNSIGNED=$(find build-android -name '*.apk' | head -n 1)
-          [ -n "$UNSIGNED" ] || { echo "Aucun APK produit"; exit 1; }
-          echo "APK : $UNSIGNED"
+          # Deux APK : Multitonic (fr.multitonic.app) et TempTaff autonome (fr.multitonic.temptaff).
           TOOLS="$ANDROID_SDK/build-tools/35.0.0"
           KS="$RUNNER_TEMP/multitonic.jks"
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$KS"
             PASS="$KEYSTORE_PASSWORD"; ALIAS="$KEY_ALIAS"; KEYPASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           else
-            echo "::warning::Pas de clé Android dans les secrets du dépôt : APK signé avec une clé temporaire (désinstaller l'ancienne version avant de mettre à jour)."
+            echo "::warning::Pas de clé Android dans les secrets du dépôt : APK signés avec une clé temporaire (désinstaller l'ancienne version avant de mettre à jour)."
             PASS="$(openssl rand -hex 16)"; ALIAS=multitonic; KEYPASS="$PASS"
             keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$KEYPASS" -alias "$ALIAS" \
               -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Multitonic" -noprompt
           fi
           mkdir -p dist
-          "$TOOLS/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KEYPASS" \
-            --out dist/Multitonic-Android.apk "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/apksigner" verify --print-certs dist/Multitonic-Android.apk
-          # Contrôles : bibliothèque arm64 de l'application et OpenSSL (HTTPS) bien présents.
-          unzip -l dist/Multitonic-Android.apk | grep -E 'lib/arm64-v8a/.*\.so$' | awk '{print $1, $4}'
-          unzip -l dist/Multitonic-Android.apk | grep -q 'lib/arm64-v8a/libMultitonic_arm64-v8a.so'
-          unzip -l dist/Multitonic-Android.apk | grep -q 'libssl_3.so' || { echo "OpenSSL absent de l'APK"; exit 1; }
+          find build-android -name '*.apk' | sort
+          for APP in Multitonic TempTaff; do
+            # L'APK d'une application contient sa bibliothèque lib<APP>_arm64-v8a.so.
+            UNSIGNED=""
+            for f in $(find build-android -name '*release-unsigned.apk') $(find build-android -name '*.apk'); do
+              if unzip -l "$f" | grep -q "lib/arm64-v8a/lib${APP}_arm64-v8a.so"; then UNSIGNED="$f"; break; fi
+            done
+            [ -n "$UNSIGNED" ] || { echo "Aucun APK produit pour $APP"; exit 1; }
+            echo "APK $APP : $UNSIGNED"
+            "$TOOLS/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned-$APP.apk"
+            "$TOOLS/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KEYPASS" \
+              --out "dist/$APP-Android.apk" "$RUNNER_TEMP/aligned-$APP.apk"
+            "$TOOLS/apksigner" verify --print-certs "dist/$APP-Android.apk"
+            # Contrôles : bibliothèque arm64 de l'application et OpenSSL (HTTPS) bien présents.
+            unzip -l "dist/$APP-Android.apk" | grep -E 'lib/arm64-v8a/.*\.so$' | awk '{print $1, $4}'
+            unzip -l "dist/$APP-Android.apk" | grep -q 'libssl_3.so' || { echo "OpenSSL absent de l'APK $APP"; exit 1; }
+            # Chaque APK ne contient que sa propre application.
+            OTHER=$([ "$APP" = Multitonic ] && echo TempTaff || echo Multitonic)
+            if unzip -l "dist/$APP-Android.apk" | grep -q "lib/arm64-v8a/lib${OTHER}_arm64-v8a.so"; then
+              echo "L'APK $APP contient aussi $OTHER"; exit 1
+            fi
+          done
           rm -f "$KS"
           ls -la dist
 
@@ -228,10 +260,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Multitonic-Android
-          path: dist/Multitonic-Android.apk
+          path: |
+            dist/Multitonic-Android.apk
+            dist/TempTaff-Android.apk
           if-no-files-found: error
 
-  # Ajoute l'APK à la release créée par le job Windows (même étiquette vX.Y.Z).
+  # Ajoute les APK à la release créée par le job Windows (même étiquette vX.Y.Z).
   android-release:
     name: Android (publication)
     needs: [windows, android]
@@ -242,8 +276,8 @@ jobs:
         with:
           name: Multitonic-Android
           path: dist
-      - name: Ajouter l'APK à la release
+      - name: Ajouter les APK à la release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.windows.outputs.tag }}
-        run: gh release upload "$TAG" dist/Multitonic-Android.apk --clobber -R "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" dist/Multitonic-Android.apk dist/TempTaff-Android.apk --clobber -R "$GITHUB_REPOSITORY"

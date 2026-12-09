@@ -21,13 +21,19 @@ public:
         QString version;       // ex. "0.2.0"
         QString notes;         // notes de version (Markdown)
         QString pageUrl;       // page web de la release
-        QString installerUrl;  // Multitonic-Setup.exe
+        QString installerUrl;  // <produit>-Setup.exe
         qint64 installerSize = 0;
-        QString apkUrl;        // Multitonic-Android.apk (téléphone)
+        QString apkUrl;        // <produit>-Android.apk (téléphone)
     };
 
     static Updater *instance();
     static QString repository();
+    // Application mise à jour : « Multitonic » (par défaut) ou « TempTaff ». Elle donne le nom
+    // des fichiers cherchés dans la release : <produit>-Setup.exe et <produit>-Android.apk.
+    static QString product();
+    static void setProduct(const QString &name);
+    static QString installerAssetName();
+    static QString apkAssetName();
     static QString currentVersion();
     // < 0 si a < b, 0 si égales, > 0 si a > b ("v1.2.0" et "1.2" acceptés).
     static int compareVersions(const QString &a, const QString &b);

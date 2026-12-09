@@ -25,7 +25,7 @@ QNetworkRequest githubRequest(const QUrl &url)
 {
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("Multitonic/%1").arg(Updater::currentVersion()));
+                  QStringLiteral("%1/%2").arg(Updater::product(), Updater::currentVersion()));
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     // HTTP/1.1 : en HTTP/2 le serveur n'envoie pas de libellé d'erreur, et Qt affichait alors
@@ -49,6 +49,12 @@ QList<int> versionParts(QString v)
     return parts;
 }
 
+QString &productName()
+{
+    static QString name = QStringLiteral("Multitonic");
+    return name;
+}
+
 } // namespace
 
 Updater::Updater(QObject *parent) : QObject(parent) {}
@@ -62,6 +68,26 @@ Updater *Updater::instance()
 QString Updater::repository()
 {
     return QStringLiteral("LoltonicxD/Multitonic");
+}
+
+QString Updater::product()
+{
+    return productName();
+}
+
+void Updater::setProduct(const QString &name)
+{
+    productName() = name;
+}
+
+QString Updater::installerAssetName()
+{
+    return product() + QStringLiteral("-Setup.exe");
+}
+
+QString Updater::apkAssetName()
+{
+    return product() + QStringLiteral("-Android.apk");
 }
 
 QString Updater::currentVersion()
@@ -92,10 +118,10 @@ Updater::Release Updater::parseRelease(const QByteArray &json)
     r.pageUrl = o.value("html_url").toString();
     for (const QJsonValue &v : o.value("assets").toArray()) {
         const QJsonObject a = v.toObject();
-        if (a.value("name").toString().compare(QLatin1String("Multitonic-Setup.exe"), Qt::CaseInsensitive) == 0) {
+        if (a.value("name").toString().compare(installerAssetName(), Qt::CaseInsensitive) == 0) {
             r.installerUrl = a.value("browser_download_url").toString();
             r.installerSize = qint64(a.value("size").toDouble());
-        } else if (a.value("name").toString().compare(QLatin1String("Multitonic-Android.apk"), Qt::CaseInsensitive) == 0) {
+        } else if (a.value("name").toString().compare(apkAssetName(), Qt::CaseInsensitive) == 0) {
             r.apkUrl = a.value("browser_download_url").toString();
         }
     }
@@ -113,9 +139,9 @@ Updater::Release Updater::releaseFromLatestUrl(const QString &url)
     r.version = tag.startsWith('v', Qt::CaseInsensitive) ? tag.mid(1) : tag;
     r.pageUrl = QStringLiteral("https://github.com/%1/releases/tag/%2").arg(repository(), tag);
     r.installerUrl =
-        QStringLiteral("https://github.com/%1/releases/download/%2/Multitonic-Setup.exe").arg(repository(), tag);
+        QStringLiteral("https://github.com/%1/releases/download/%2/%3").arg(repository(), tag, installerAssetName());
     r.apkUrl =
-        QStringLiteral("https://github.com/%1/releases/download/%2/Multitonic-Android.apk").arg(repository(), tag);
+        QStringLiteral("https://github.com/%1/releases/download/%2/%3").arg(repository(), tag, apkAssetName());
     return r;
 }
 
@@ -253,7 +279,7 @@ void Updater::downloadAndInstall()
     }
 
     const QString target = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-                               .filePath(QStringLiteral("Multitonic-Setup-%1.exe").arg(m_latest.version));
+                               .filePath(QStringLiteral("%1-Setup-%2.exe").arg(product(), m_latest.version));
     auto *file = new QFile(target, this);
     if (!file->open(QIODevice::WriteOnly)) {
         file->deleteLater();
@@ -280,7 +306,7 @@ void Updater::downloadAndInstall()
                                              : tr("Échec du téléchargement : %1").arg(reply->errorString()));
             return;
         }
-        // L'installeur remplace les fichiers puis relance Multitonic : on quitte pour libérer l'exécutable.
+        // L'installeur remplace les fichiers puis relance l'application : on quitte pour libérer l'exécutable.
         const bool started = QProcess::startDetached(
             target, {"/SILENT", "/SP-", "/NOCANCEL", "/CLOSEAPPLICATIONS", "/NORESTART"});
         if (!started) {

@@ -123,7 +123,7 @@ ToolPage *TempTaffTool::createPage(QWidget *parent)
     return new TempTaffPage(parent);
 }
 
-TempTaffPage::TempTaffPage(QWidget *parent)
+TempTaffPage::TempTaffPage(QWidget *parent, bool showHeader)
     : ToolPage(parent)
 {
     setObjectName(QStringLiteral("PageRoot"));
@@ -137,7 +137,7 @@ TempTaffPage::TempTaffPage(QWidget *parent)
     else
         root->setContentsMargins(28, 24, 28, 20);
     root->setSpacing(mobile ? 10 : 16);
-    if (!mobile) // téléphone : le nom de l'outil est déjà dans la barre du haut
+    if (!mobile && showHeader) // téléphone : le nom de l'outil est déjà dans la barre du haut
         root->addLayout(ui::pageHeader(QStringLiteral("temptaff/clock"), kAccent, tr("TempTaff — Suivi d'heures 35h"),
                                        tr("Spectacle vivant : semaines, nuit majorée, récupération, heures supp et "
                                           "radar crew. Synchronisé avec le site TempTaff (mêmes comptes).")));
