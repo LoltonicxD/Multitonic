@@ -17,9 +17,6 @@ if(ANDROID)
     # (le montage vidéo demande FFmpeg et reste réservé à l'ordinateur).
     set(MULTITONIC_BUILD_TESTS OFF CACHE BOOL "Compiler les tests unitaires")
     set(MULTITONIC_WITH_WHISPER OFF CACHE BOOL "Sous-titres automatiques (whisper.cpp)")
-    # Deux APK (Multitonic et TempTaff) : chacun son dossier android-build-<cible>, sinon
-    # les deux projets Gradle s'écrivent l'un sur l'autre dans « android-build ».
-    set(QT_USE_TARGET_ANDROID_BUILD_DIR ON)
 endif()
 
 option(MULTITONIC_BUILD_TESTS "Compiler les tests unitaires" ON)
@@ -166,4 +163,6 @@ include(src/tools/schema/schema.cmake)
 include(src/tools/utilities.cmake)
 include(src/tools/media.cmake)
 include(src/tools/temptaff/temptaff.cmake)
-include(src/temptaff_app/temptaff_app.cmake)
+# Application TempTaff autonome : dans son propre dossier de compilation, pour que son APK
+# ait son propre « android-build » (sinon les deux projets Gradle se mélangent).
+add_subdirectory(src/temptaff_app)

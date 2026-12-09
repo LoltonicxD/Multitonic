@@ -247,6 +247,11 @@ jobs:
             # Contrôles : bibliothèque arm64 de l'application et OpenSSL (HTTPS) bien présents.
             unzip -l "dist/$APP-Android.apk" | grep -E 'lib/arm64-v8a/.*\.so$' | awk '{print $1, $4}'
             unzip -l "dist/$APP-Android.apk" | grep -q 'libssl_3.so' || { echo "OpenSSL absent de l'APK $APP"; exit 1; }
+            # Chaque APK ne contient que sa propre application.
+            OTHER=$([ "$APP" = Multitonic ] && echo TempTaff || echo Multitonic)
+            if unzip -l "dist/$APP-Android.apk" | grep -q "lib/arm64-v8a/lib${OTHER}_arm64-v8a.so"; then
+              echo "L'APK $APP contient aussi $OTHER"; exit 1
+            fi
           done
           rm -f "$KS"
           ls -la dist

@@ -2,7 +2,7 @@
 # Application TempTaff autonome (0.16.0) : le suivi d'heures dans sa propre fenêtre, avec son
 # installeur Windows (TempTaff-Setup.exe), son APK Android et son bouton « Mise à jour ».
 # Elle réutilise la bibliothèque multitonic_core (page TempTaff, thème, mises à jour).
-# Inclus depuis CMakeLists.txt.
+# Ajouté par add_subdirectory depuis le CMakeLists.txt principal.
 # ---------------------------------------------------------------------------
 set(TEMPTAFF_APP_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/main.cpp
@@ -19,6 +19,8 @@ qt_add_executable(TempTaff WIN32 MACOSX_BUNDLE ${TEMPTAFF_APP_SOURCES})
 target_link_libraries(TempTaff PRIVATE multitonic_core)
 set_target_properties(TempTaff PROPERTIES
     OUTPUT_NAME TempTaff
+    # TempTaff.exe à côté de Multitonic.exe (dossier de compilation principal).
+    RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}
     MACOSX_BUNDLE_GUI_IDENTIFIER fr.multitonic.temptaff
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
