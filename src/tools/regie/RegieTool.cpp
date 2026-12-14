@@ -1056,8 +1056,7 @@ void RegiePage::reloadEvents()
 // --- Import d'un emploi du temps ---------------------------------------------
 void RegiePage::importSchedule()
 {
-    const QString filter = pdfSupported() ? tr("Emploi du temps (*.pdf *.txt *.csv);;PDF (*.pdf);;Tous les fichiers (*)")
-                                          : tr("Texte (*.txt *.csv);;Tous les fichiers (*)");
+    const QString filter = tr("Emploi du temps (*.pdf *.txt *.csv);;PDF (*.pdf);;Tous les fichiers (*)");
     QSettings st;
     const QString dir = st.value(QStringLiteral("regie/importDir"),
                                  QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation))

@@ -106,8 +106,9 @@ bool readScheduleFile(const QString &path, ScheduleText *out, QString *error)
     out->scanned = out->pages > 0 && out->text.trimmed().isEmpty();
     return true;
 #else
-    return fail(QObject::tr("Cette version ne sait pas lire les PDF (module Qt PDF absent). "
-                            "Copiez le texte de l'emploi du temps dans la zone de texte."));
+    return fail(QObject::tr("Cette version ne sait pas lire les PDF (module Qt PDF absent, c'est le cas sur "
+                            "téléphone) : importez le PDF depuis l'ordinateur, ou copiez le texte de l'emploi du "
+                            "temps dans la zone ci-dessous puis « Relire ce texte »."));
 #endif
 }
 
