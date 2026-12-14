@@ -12,6 +12,7 @@ class QPushButton;
 namespace mt {
 
 class TempTaffPage;
+class UpdateButton;
 
 // Fenêtre de l'application TempTaff autonome : la page TempTaff de Multitonic,
 // une barre du haut avec le bouton « Mise à jour » et les réglages de l'application.
@@ -22,8 +23,8 @@ public:
     explicit TempTaffWindow(QWidget *parent = nullptr);
 
     TempTaffPage *page() const { return m_page; }
-    QPushButton *updateButton() const { return m_updateBtn; }
-    QLabel *updateStatus() const { return m_updateStatus; }
+    QPushButton *updateButton() const;
+    QLabel *updateStatus() const;
     void saveWindowState();
     // Ouvre les réglages (base Firebase, mises à jour, apparence).
     void showSettings();
@@ -32,13 +33,8 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
-    void onUpdateClicked();
-    void refreshUpdateState(const QString &error = {}, bool justChecked = false);
-
     TempTaffPage *m_page;
-    QPushButton *m_updateBtn;
-    QLabel *m_updateStatus;
-    bool m_installAfterCheck = false;
+    UpdateButton *m_update;
 };
 
 // Réglages de l'application autonome (ce que Multitonic range dans ses Paramètres).

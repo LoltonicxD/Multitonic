@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Multitonic
-    VERSION 0.16.0
+    VERSION 0.17.0
     DESCRIPTION "Multitonic — la boîte à outils multimédia"
     LANGUAGES CXX)
 
@@ -44,6 +44,7 @@ add_library(multitonic_core STATIC
     src/app/HomePage.cpp
     src/app/MainWindow.cpp
     src/app/SettingsPage.cpp
+    src/app/UpdateButton.cpp
     src/tools/library/LibraryFilterModel.cpp
     src/tools/library/LibraryPage.cpp
     src/tools/library/LibraryTool.cpp
@@ -163,6 +164,9 @@ include(src/tools/schema/schema.cmake)
 include(src/tools/utilities.cmake)
 include(src/tools/media.cmake)
 include(src/tools/temptaff/temptaff.cmake)
+include(src/tools/regie/regie.cmake)
 # Application TempTaff autonome : dans son propre dossier de compilation, pour que son APK
 # ait son propre « android-build » (sinon les deux projets Gradle se mélangent).
 add_subdirectory(src/temptaff_app)
+# Application « Régie Chauny » autonome, même principe (son propre dossier et son propre APK).
+add_subdirectory(src/regie_app)

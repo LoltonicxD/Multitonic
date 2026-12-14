@@ -98,6 +98,16 @@ jobs:
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist/TempTaff.exe"
           Compress-Archive -Path "$dist/*" -DestinationPath dist/TempTaff-portable.zip
 
+      # Application « Régie Chauny » autonome : seulement Qt, comme TempTaff.
+      - name: Assemblage Régie Chauny
+        shell: pwsh
+        run: |
+          $dist = "dist/RegieChauny"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item build/RegieChauny.exe $dist/
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist/RegieChauny.exe"
+          Compress-Archive -Path "$dist/*" -DestinationPath dist/RegieChauny-portable.zip
+
       - name: Installeur (Inno Setup)
         shell: pwsh
         run: |
@@ -106,6 +116,8 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging/windows/multitonic.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging/windows/temptaff.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging/windows/regie.iss
 
       - name: Publier les artefacts
         uses: actions/upload-artifact@v4
@@ -116,6 +128,8 @@ jobs:
             dist/Multitonic-portable.zip
             dist/TempTaff-Setup.exe
             dist/TempTaff-portable.zip
+            dist/RegieChauny-Setup.exe
+            dist/RegieChauny-portable.zip
           if-no-files-found: error
 
       # Publication : une étiquette v* poussée à la main, ou automatiquement quand une
@@ -148,6 +162,8 @@ jobs:
             dist/Multitonic-portable.zip
             dist/TempTaff-Setup.exe
             dist/TempTaff-portable.zip
+            dist/RegieChauny-Setup.exe
+            dist/RegieChauny-portable.zip
 
   # -------------------------------------------------------------------------
   # Android (téléphones arm64 : Google Pixel 9, Pixel 11…). Indépendant du job
@@ -201,10 +217,10 @@ jobs:
             -DQT_HOST_PATH="$HOST" \
             -DANDROID_SDK_ROOT="$ANDROID_SDK" -DANDROID_NDK_ROOT="$ANDROID_NDK" \
             -DANDROID_OPENSSL_DIR="$RUNNER_TEMP/android_openssl"
-          cmake --build build-android --target Multitonic TempTaff
+          cmake --build build-android --target Multitonic TempTaff RegieChauny
           # Un APK après l'autre : deux Gradle en parallèle téléchargent tout deux fois et Maven
           # Central répond alors « 429 Too Many Requests ». Une nouvelle tentative si ça arrive quand même.
-          for APP in Multitonic TempTaff; do
+          for APP in Multitonic TempTaff RegieChauny; do
             cmake --build build-android --target "${APP}_make_apk" || { sleep 30; cmake --build build-android --target "${APP}_make_apk"; }
           done
 
@@ -218,7 +234,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          # Deux APK : Multitonic (fr.multitonic.app) et TempTaff autonome (fr.multitonic.temptaff).
+          # Trois APK : Multitonic (fr.multitonic.app), TempTaff (fr.multitonic.temptaff) et
+          # Régie Chauny (fr.multitonic.regiechauny).
           TOOLS="$ANDROID_SDK/build-tools/35.0.0"
           KS="$RUNNER_TEMP/multitonic.jks"
           if [ -n "$KEYSTORE_B64" ]; then
@@ -232,7 +249,7 @@ jobs:
           fi
           mkdir -p dist
           find build-android -name '*.apk' | sort
-          for APP in Multitonic TempTaff; do
+          for APP in Multitonic TempTaff RegieChauny; do
             # L'APK d'une application contient sa bibliothèque lib<APP>_arm64-v8a.so.
             UNSIGNED=""
             for f in $(find build-android -name '*release-unsigned.apk') $(find build-android -name '*.apk'); do
@@ -248,10 +265,12 @@ jobs:
             unzip -l "dist/$APP-Android.apk" | grep -E 'lib/arm64-v8a/.*\.so$' | awk '{print $1, $4}'
             unzip -l "dist/$APP-Android.apk" | grep -q 'libssl_3.so' || { echo "OpenSSL absent de l'APK $APP"; exit 1; }
             # Chaque APK ne contient que sa propre application.
-            OTHER=$([ "$APP" = Multitonic ] && echo TempTaff || echo Multitonic)
-            if unzip -l "dist/$APP-Android.apk" | grep -q "lib/arm64-v8a/lib${OTHER}_arm64-v8a.so"; then
-              echo "L'APK $APP contient aussi $OTHER"; exit 1
-            fi
+            for OTHER in Multitonic TempTaff RegieChauny; do
+              [ "$OTHER" = "$APP" ] && continue
+              if unzip -l "dist/$APP-Android.apk" | grep -q "lib/arm64-v8a/lib${OTHER}_arm64-v8a.so"; then
+                echo "L'APK $APP contient aussi $OTHER"; exit 1
+              fi
+            done
           done
           rm -f "$KS"
           ls -la dist
@@ -263,6 +282,7 @@ jobs:
           path: |
             dist/Multitonic-Android.apk
             dist/TempTaff-Android.apk
+            dist/RegieChauny-Android.apk
           if-no-files-found: error
 
   # Ajoute les APK à la release créée par le job Windows (même étiquette vX.Y.Z).
@@ -280,4 +300,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.windows.outputs.tag }}
-        run: gh release upload "$TAG" dist/Multitonic-Android.apk dist/TempTaff-Android.apk --clobber -R "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" dist/Multitonic-Android.apk dist/TempTaff-Android.apk dist/RegieChauny-Android.apk --clobber -R "$GITHUB_REPOSITORY"

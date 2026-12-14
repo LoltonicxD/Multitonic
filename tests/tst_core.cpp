@@ -46,7 +46,7 @@ private slots:
             if (tool->availableOnMobile())
                 mobile << tool->id();
         mobile.sort();
-        QCOMPARE(mobile, QStringList({"document", "fillkey", "photo", "resizer", "schema", "temptaff"}));
+        QCOMPARE(mobile, QStringList({"document", "fillkey", "photo", "regie", "resizer", "schema", "temptaff"}));
         QVERIFY(!platform::isMobile() || qEnvironmentVariableIntValue("MULTITONIC_MOBILE") == 1);
         QVERIFY(platform::canRunExternalTools());
         QCOMPARE(platform::fontScale(), 1.0);

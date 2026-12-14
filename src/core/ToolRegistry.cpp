@@ -9,6 +9,7 @@
 #include "tools/fillkey/FillKeyTool.h"
 #include "tools/library/LibraryTool.h"
 #include "tools/photo/PhotoTool.h"
+#include "tools/regie/RegieTool.h"
 #include "tools/removebg/RemoveBgTool.h"
 #include "tools/resizer/ResizerTool.h"
 #include "tools/schema/SchemaTool.h"
@@ -48,6 +49,7 @@ void ToolRegistry::registerBuiltinTools()
     r.add(std::make_unique<FillKeyTool>());
     r.add(std::make_unique<ResizerTool>());
     r.add(std::make_unique<TempTaffTool>());
+    r.add(std::make_unique<RegieTool>());
     // ➜ Les prochains outils s'ajoutent ici.
 }
 
@@ -74,7 +76,7 @@ QList<ToolCategory> ToolRegistry::categories()
         {QStringLiteral("image"), QObject::tr("Image"),
          QObject::tr("Retoucher, détourer et redimensionner vos images."), QStringLiteral("image")},
         {QStringLiteral("live"), QObject::tr("Scène et diffusion"),
-         QObject::tr("Direct multi-plateformes, plans de feu et régie."), QStringLiteral("sliders")},
+         QObject::tr("Direct multi-plateformes, plans de feu, régie, gélatines et planning de salle."), QStringLiteral("sliders")},
         {QStringLiteral("work"), QObject::tr("Travail et documents"),
          QObject::tr("Suivi d'heures et conversion de documents."), QStringLiteral("utilities/file-text")},
         {QStringLiteral("other"), QObject::tr("Autres outils"), QString(), QStringLiteral("sparkles")},
@@ -96,6 +98,7 @@ QString ToolRegistry::categoryOf(const QString &toolId)
         {QStringLiteral("fillkey"), QStringLiteral("image")},
         {QStringLiteral("studio"), QStringLiteral("live")},
         {QStringLiteral("schema"), QStringLiteral("live")},
+        {QStringLiteral("regie"), QStringLiteral("live")},
         {QStringLiteral("temptaff"), QStringLiteral("work")},
         {QStringLiteral("document"), QStringLiteral("work")},
     };
