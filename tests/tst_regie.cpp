@@ -9,6 +9,7 @@
 #include "tools/regie/ScheduleImport.h"
 
 #include <QFile>
+#include <QFontDatabase>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPlainTextEdit>
@@ -330,7 +331,11 @@ private slots:
             QPdfWriter w(path);
             w.setResolution(300);
             QPainter p(&w);
-            QFont f(QStringLiteral("Arial"));
+            // Police embarquée : sous Windows, la plateforme « offscreen » des tests n'a aucune police
+            // système, et un texte sans police n'est pas écrit dans le PDF.
+            const int fontId = QFontDatabase::addApplicationFont(QStringLiteral(":/editor-fonts/Montserrat-Variable.ttf"));
+            QVERIFY(fontId >= 0);
+            QFont f(QFontDatabase::applicationFontFamilies(fontId).value(0));
             f.setPointSize(12);
             p.setFont(f);
             const QStringList lines{QStringLiteral("Planning saison 2025-2026"),
