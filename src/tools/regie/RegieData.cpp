@@ -91,6 +91,12 @@ Database Database::parse(const QByteArray &content, QString *error)
     return db;
 }
 
+void Database::addEvents(const QList<Event> &more)
+{
+    events.append(more);
+    std::stable_sort(events.begin(), events.end(), [](const Event &a, const Event &b) { return a.date < b.date; });
+}
+
 int Database::refNumber(const QString &ref)
 {
     bool ok = false;

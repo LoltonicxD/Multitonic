@@ -2,6 +2,7 @@
 
 #include "core/Tool.h"
 #include "tools/regie/RegieData.h"
+#include "tools/regie/ScheduleImport.h"
 
 #include <QAbstractListModel>
 #include <QSortFilterProxyModel>
@@ -10,6 +11,7 @@
 #include <memory>
 
 class QComboBox;
+namespace mt::regie { class ImportDialog; }
 class QLabel;
 class QLineEdit;
 class QListView;
@@ -144,6 +146,16 @@ public:
     // Copie le site dans un dossier local (page + base) et renvoie le chemin de index.html.
     static QString extractWebSite(QString *error = nullptr);
 
+    // Import d'un emploi du temps (PDF) : choix du fichier, aperçu, ajout au planning.
+    void importSchedule();
+    // Lit le fichier puis ouvre l'aperçu (exec = false : renvoie la fenêtre sans l'ouvrir, pour les tests).
+    regie::ImportDialog *openImportDialog(const QString &path, bool exec = true);
+    // Ajoute des événements au planning (enregistrés dans le fichier de l'utilisateur).
+    QString addImportedEvents(const QList<regie::Event> &events);
+    bool undoLastImport(bool confirm = true);
+    regie::UserEvents &userEvents() { return *m_user; }
+    QPushButton *importButton() const { return m_importBtn; }
+
 private:
     QWidget *buildDashboard();
     QWidget *buildStock();
@@ -153,8 +165,15 @@ private:
     void refreshMonth();
     void openWebSite();
     void stockMenu(const QPoint &pos);
+    void monthMenu(const QPoint &pos);
+    void importedMenu();
+    // Planning = base data.js + événements importés ; met à jour toutes les vues.
+    void reloadEvents();
+    void refreshMonthCombo();
 
-    std::unique_ptr<regie::Database> m_db;
+    regie::Database m_base;                 // base data.js seule
+    std::unique_ptr<regie::Database> m_db;  // base + événements importés
+    std::unique_ptr<regie::UserEvents> m_user;
     std::unique_ptr<regie::Stock> m_stock;
     QString m_loadError;
     QTabWidget *m_tabs = nullptr;
@@ -179,6 +198,8 @@ private:
     QComboBox *m_monthCombo = nullptr;
     QListWidget *m_monthList = nullptr;
     QLabel *m_monthSummary = nullptr;
+    QPushButton *m_importBtn = nullptr;
+    QPushButton *m_importedBtn = nullptr;
 };
 
 } // namespace mt

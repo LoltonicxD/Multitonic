@@ -1,10 +1,21 @@
-# Outil « Régie Chauny » (0.17.0) : reprise du site « Régie Technique - Chauny » (tableau de bord,
+# Outil « Régie Chauny » (0.17.0, import de PDF en 0.18.0) : reprise du site « Régie Technique - Chauny » (tableau de bord,
 # stock de gélatines LEE, planning de saison). La base de données est le fichier du site
 # web/regie-chauny/data.js, compilé tel quel : une seule source pour le site, Multitonic et
 # l'application autonome « Régie Chauny » (src/regie_app). Inclus depuis CMakeLists.txt.
 file(GLOB _regie_sources CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_LIST_DIR}/*.cpp ${CMAKE_CURRENT_LIST_DIR}/*.h)
 target_sources(multitonic_core PRIVATE ${_regie_sources})
+
+# Import d'un emploi du temps en PDF (0.18.0) : texte lu par Qt PDF (PDFium), hors ligne.
+# Facultatif : sans le module, l'import accepte le texte copié-collé et les fichiers .txt.
+find_package(Qt6 6.4 QUIET COMPONENTS Pdf)
+if(TARGET Qt6::Pdf)
+    target_link_libraries(multitonic_core PUBLIC Qt6::Pdf)
+    target_compile_definitions(multitonic_core PUBLIC MULTITONIC_HAS_PDF)
+    message(STATUS "Qt PDF trouvé : import d'emplois du temps PDF activé")
+else()
+    message(STATUS "Qt PDF absent : import d'emplois du temps limité au texte")
+endif()
 
 # Icônes (« :/icons/regie/… »).
 qt_add_resources(multitonic_core "regie_resources"

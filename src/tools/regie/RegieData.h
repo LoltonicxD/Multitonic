@@ -30,6 +30,7 @@ struct Event
     QDate date;
     QString title;
     QString type;  // id d'un EventType
+    QString batch; // non vide : ajouté depuis l'application (import de PDF), numéro de l'import
 };
 
 class Database
@@ -43,6 +44,9 @@ public:
     static Database parse(const QByteArray &content, QString *error = nullptr);
 
     bool isValid() const { return !gels.isEmpty() || !events.isEmpty(); }
+
+    // Ajoute des événements (importés) au planning, en gardant l'ordre des dates.
+    void addEvents(const QList<Event> &more);
 
     // « 7 », « 07 » et « 007 » désignent la même gélatine (comme sur le site).
     static int refNumber(const QString &ref);
