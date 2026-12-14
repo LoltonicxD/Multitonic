@@ -3,6 +3,7 @@
 #include "core/Platform.h"
 #include "core/Theme.h"
 #include "core/Ui.h"
+#include "tools/regie/ImportDialog.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -12,6 +13,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHelpEvent>
@@ -26,6 +28,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
@@ -488,7 +491,10 @@ RegiePage::RegiePage(QWidget *parent, bool showHeader)
     : ToolPage(parent)
 {
     setObjectName(QStringLiteral("PageRoot"));
-    m_db = std::make_unique<Database>(Database::load(Database::resourcePath(), &m_loadError));
+    m_base = Database::load(Database::resourcePath(), &m_loadError);
+    m_db = std::make_unique<Database>(m_base);
+    m_user = std::make_unique<UserEvents>();
+    m_db->addEvents(m_user->events());
     m_stock = std::make_unique<Stock>(m_db.get());
 
     const bool mobile = platform::isMobile();
@@ -879,15 +885,9 @@ QWidget *RegiePage::buildPlanning()
     auto *prev = ui::iconButton(QStringLiteral("skip-back"), tr("Mois précédent"));
     auto *next = ui::iconButton(QStringLiteral("skip-forward"), tr("Mois suivant"));
     m_monthCombo = new QComboBox;
-    for (int i = 0; i < 12; ++i) {
-        const QDate d = m_db->seasonStart().addMonths(i);
-        const int count = int(m_db->eventsInMonth(d.year(), d.month()).size());
-        m_monthCombo->addItem(QStringLiteral("%1 %2%3")
-                                  .arg(monthName(d.month()))
-                                  .arg(d.year())
-                                  .arg(count ? QStringLiteral("  (%1)").arg(count) : QString()),
-                              d);
-    }
+    for (int i = 0; i < 12; ++i)
+        m_monthCombo->addItem(QString(), m_db->seasonStart().addMonths(i));
+    refreshMonthCombo();
     top->addWidget(prev);
     top->addWidget(m_monthCombo, mobile ? 1 : 0);
     top->addWidget(next);
@@ -897,6 +897,18 @@ QWidget *RegiePage::buildPlanning()
         top->addWidget(title);
     }
     top->addStretch(mobile ? 0 : 1);
+    // Import d'un emploi du temps (PDF) : lu automatiquement, vérifié dans un aperçu.
+    m_importBtn = mobile ? ui::iconButton(QStringLiteral("upload"), tr("Importer un emploi du temps (PDF)"))
+                         : ui::button(tr("Importer un PDF"), QStringLiteral("upload"), true);
+    m_importBtn->setToolTip(tr("Envoyer un emploi du temps en PDF : les dates et les titres sont lus "
+                               "automatiquement et ajoutés au planning après vérification"));
+    connect(m_importBtn, &QPushButton::clicked, this, &RegiePage::importSchedule);
+    m_importedBtn = mobile ? ui::iconButton(QStringLiteral("undo"), tr("Événements importés"))
+                           : ui::button(tr("Importés"), QStringLiteral("undo"));
+    connect(m_importedBtn, &QPushButton::clicked, this, &RegiePage::importedMenu);
+    top->addWidget(m_importBtn);
+    top->addWidget(m_importedBtn);
+    refreshMonthCombo();  // visibilité du bouton « Importés »
     v->addLayout(top);
 
     // Légende des types (couleurs du site).
@@ -929,6 +941,8 @@ QWidget *RegiePage::buildPlanning()
     m_monthList->setFrameShape(QFrame::NoFrame);
     m_monthList->setWordWrap(true);
     m_monthList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_monthList->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_monthList, &QListWidget::customContextMenuRequested, this, &RegiePage::monthMenu);
     platform::enableTouchScrolling(m_monthList);
     sv->addWidget(m_monthList, 1);
 
@@ -996,12 +1010,177 @@ void RegiePage::refreshMonth()
     m_monthList->clear();
     for (const Event &e : evs) {
         const EventType t = m_db->type(e.type);
+        QString kind = t.name.isEmpty() ? e.type : t.name;
+        if (!e.batch.isEmpty())
+            kind += tr(" · importé");
         auto *it = new QListWidgetItem(dotIcon(t.color.isValid() ? t.color : theme::textMuted),
-                                       QStringLiteral("%1 — %2\n%3").arg(shortDate(e.date), e.title,
-                                                                         t.name.isEmpty() ? e.type : t.name));
+                                       QStringLiteral("%1 — %2\n%3").arg(shortDate(e.date), e.title, kind));
         it->setData(Qt::UserRole, e.date);
+        it->setData(Qt::UserRole + 1, e.title);
+        it->setData(Qt::UserRole + 2, e.type);
+        it->setData(Qt::UserRole + 3, e.batch);
+        if (!e.batch.isEmpty())
+            it->setToolTip(tr("Ajouté par import d'emploi du temps (clic droit pour le supprimer)"));
         m_monthList->addItem(it);
     }
+}
+
+void RegiePage::refreshMonthCombo()
+{
+    for (int i = 0; i < m_monthCombo->count(); ++i) {
+        const QDate d = m_monthCombo->itemData(i).toDate();
+        const int count = int(m_db->eventsInMonth(d.year(), d.month()).size());
+        m_monthCombo->setItemText(i, QStringLiteral("%1 %2%3")
+                                         .arg(monthName(d.month()))
+                                         .arg(d.year())
+                                         .arg(count ? QStringLiteral("  (%1)").arg(count) : QString()));
+    }
+    if (m_importedBtn) {
+        m_importedBtn->setVisible(!m_user->isEmpty());
+        m_importedBtn->setText(platform::isMobile() ? QString()
+                                                    : tr("Importés (%1)").arg(m_user->events().size()));
+    }
+}
+
+void RegiePage::reloadEvents()
+{
+    const QList<Event> base = m_base.events;
+    m_db->events = base;
+    m_db->addEvents(m_user->events());
+    refreshMonthCombo();
+    m_calendar->update();
+    refreshMonth();
+    refreshDashboard();
+}
+
+// --- Import d'un emploi du temps ---------------------------------------------
+void RegiePage::importSchedule()
+{
+    const QString filter = tr("Emploi du temps (*.pdf *.txt *.csv);;PDF (*.pdf);;Tous les fichiers (*)");
+    QSettings st;
+    const QString dir = st.value(QStringLiteral("regie/importDir"),
+                                 QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation))
+                            .toString();
+    const QString path = QFileDialog::getOpenFileName(this, tr("Envoyer un emploi du temps"), dir, filter);
+    if (path.isEmpty())
+        return;
+    if (!path.startsWith(QLatin1String("content:")))
+        st.setValue(QStringLiteral("regie/importDir"), QFileInfo(path).absolutePath());
+    openImportDialog(path, true);
+}
+
+regie::ImportDialog *RegiePage::openImportDialog(const QString &path, bool exec)
+{
+    ScheduleText doc;
+    QString error;
+    QString notice;
+    if (!readScheduleFile(path, &doc, &error)) {
+        if (exec && !error.contains(QLatin1String("Qt PDF"))) {
+            QMessageBox::warning(this, tr("Importer un emploi du temps"), error);
+            return nullptr;
+        }
+        notice = error;
+    } else if (doc.scanned) {
+        notice = tr("Ce PDF ne contient pas de texte : c'est sans doute une image scannée, que le logiciel ne sait "
+                    "pas lire. Demandez si possible le PDF d'origine (exporté depuis Word, Excel…), ou collez le "
+                    "texte de l'emploi du temps dans la zone ci-dessous puis « Relire ce texte ».");
+    }
+    QString name = QFileInfo(path).fileName();
+    if (path.startsWith(QLatin1String("content:")))
+        name = QUrl::fromPercentEncoding(name.toUtf8()).section(QLatin1Char('/'), -1);
+    if (doc.pages > 0)
+        name += doc.pages == 1 ? tr(" (1 page)") : tr(" (%1 pages)").arg(doc.pages);
+    auto *dlg = new ImportDialog(*m_db, doc.text, name, notice, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose, exec);
+    if (!exec)
+        return dlg;
+    if (dlg->exec() == QDialog::Accepted) {
+        const QList<Event> events = dlg->selectedEvents();
+        if (!events.isEmpty()) {
+            addImportedEvents(events);
+            m_tabs->setCurrentIndex(2);
+            showMonth(events.first().date.year(), events.first().date.month());
+            QMessageBox::information(this, tr("Importer un emploi du temps"),
+                                     tr("%n événement(s) ajouté(s) au planning.\n\nPour revenir en arrière : "
+                                        "bouton « Importés » → « Annuler le dernier import ».",
+                                        nullptr, int(events.size())));
+        }
+    }
+    return nullptr;
+}
+
+QString RegiePage::addImportedEvents(const QList<Event> &events)
+{
+    if (events.isEmpty())
+        return {};
+    const QString batch = m_user->add(events);
+    reloadEvents();
+    return batch;
+}
+
+bool RegiePage::undoLastImport(bool confirm)
+{
+    const QString batch = m_user->lastBatch();
+    if (batch.isEmpty())
+        return false;
+    const int n = m_user->batchSize(batch);
+    if (confirm
+        && QMessageBox::question(this, tr("Annuler le dernier import"),
+                                 tr("Retirer du planning les %n événement(s) du dernier import ?", nullptr, n))
+               != QMessageBox::Yes)
+        return false;
+    m_user->removeBatch(batch);
+    reloadEvents();
+    return true;
+}
+
+void RegiePage::importedMenu()
+{
+    QMenu menu(this);
+    const QString batch = m_user->lastBatch();
+    const int n = m_user->batchSize(batch);
+    QAction *undo = menu.addAction(icons::icon(QStringLiteral("undo"), theme::text),
+                                   tr("Annuler le dernier import (%n événement(s))", nullptr, n));
+    undo->setEnabled(n > 0);
+    QAction *copy = menu.addAction(icons::icon(QStringLiteral("copy"), theme::text),
+                                   tr("Copier les événements importés (format data.js)"));
+    copy->setToolTip(tr("Pour les ajouter à la base du site (web/regie-chauny/data.js)"));
+    menu.addSeparator();
+    QAction *clear = menu.addAction(icons::icon(QStringLiteral("trash"), theme::text),
+                                    tr("Supprimer tous les événements importés (%1)").arg(m_user->events().size()));
+    QAction *chosen = menu.exec(m_importedBtn->mapToGlobal(QPoint(0, m_importedBtn->height())));
+    if (chosen == undo) {
+        undoLastImport(true);
+    } else if (chosen == copy) {
+        QApplication::clipboard()->setText(m_user->exportDataJs());
+        QMessageBox::information(this, tr("Événements importés"),
+                                 tr("Les lignes sont copiées : collez-les dans la liste « evenements » de "
+                                    "data.js pour les ajouter au site."));
+    } else if (chosen == clear) {
+        if (QMessageBox::question(this, tr("Événements importés"),
+                                  tr("Supprimer les %1 événements importés ? La base du site n'est pas touchée.")
+                                      .arg(m_user->events().size()))
+            == QMessageBox::Yes) {
+            m_user->clear();
+            reloadEvents();
+        }
+    }
+}
+
+void RegiePage::monthMenu(const QPoint &pos)
+{
+    QListWidgetItem *it = m_monthList->itemAt(pos);
+    if (!it || it->data(Qt::UserRole + 3).toString().isEmpty())
+        return;
+    QMenu menu(this);
+    QAction *del = menu.addAction(icons::icon(QStringLiteral("trash"), theme::text),
+                                  tr("Supprimer cet événement importé"));
+    if (menu.exec(m_monthList->viewport()->mapToGlobal(pos)) != del)
+        return;
+    const Event e{it->data(Qt::UserRole).toDate(), it->data(Qt::UserRole + 1).toString(),
+                  it->data(Qt::UserRole + 2).toString(), it->data(Qt::UserRole + 3).toString()};
+    if (m_user->remove(e))
+        reloadEvents();
 }
 
 // --- Site web -----------------------------------------------------------------

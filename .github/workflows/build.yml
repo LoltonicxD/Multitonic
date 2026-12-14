@@ -42,7 +42,7 @@ jobs:
         with:
           version: '6.8.3'
           arch: 'win64_msvc2022_64'
-          modules: 'qtmultimedia qtimageformats'
+          modules: 'qtmultimedia qtimageformats qtpdf'
           cache: true
 
       - name: Environnement MSVC
@@ -185,6 +185,7 @@ jobs:
 
       # Qt 6.7 et suivants publient Qt pour Android sous l'hôte « all_os » ; --autodesktop ajoute
       # le Qt de bureau (Linux) dont la compilation croisée a besoin pour ses outils (moc, rcc…).
+      # Qt PDF n'est pas publié pour Android : l'import d'emploi du temps y accepte le texte collé.
       - name: Installer Qt pour Android
         run: |
           python3 -m pip install --quiet "aqtinstall>=3.2"

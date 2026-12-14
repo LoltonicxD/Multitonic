@@ -384,6 +384,14 @@ en deux images.
   endroit ; la prochaine version de l'application l'embarque.
 - Sur l'appareil, une gélatine peut être marquée « manquante » ou « en stock » (clic droit ou double-clic) ; le
   bouton copier donne la liste du stock à recopier dans `data.js`. « Ouvrir le site web » ouvre les pages du site.
+- **Importer un PDF** (onglet Planning, 0.18.0) : on envoie un emploi du temps en PDF, le texte est lu sur
+  l'appareil (Qt PDF, sans service en ligne) et les dates sont retrouvées automatiquement (« lundi 12 janvier »,
+  « 12/01/2026 », « du 12 au 16 janvier », titres de mois « JANVIER 2026 » suivis de « Lun 12 »…), avec le type
+  deviné (scolaire, location, installation → maintenance, résidence…). Un aperçu permet de corriger dates, titres
+  et types ; ce qui est déjà au planning est décoché. Les événements importés sont enregistrés sur l'appareil
+  (`evenements-importes.json`, `data.js` n'est pas modifié) ; le bouton « Importés » permet d'annuler le dernier
+  import, de tout supprimer ou de copier les lignes au format `data.js`. Un PDF scanné (image) ne peut pas être
+  lu : on peut alors coller le texte dans l'aperçu.
 - Existe aussi en **application à part entière** (voir ci-dessous).
 
 ## Application TempTaff autonome
