@@ -374,6 +374,18 @@ en deux images.
   le site » pour le mettre en ligne (GitHub Pages, Firebase Hosting…).
 - Existe aussi en **application à part entière** (voir ci-dessous).
 
+### 🎨 Régie Chauny — stock de gélatines et planning de salle
+- Reprise du site **« Régie Technique - Chauny »** : tableau de bord (stock, événements de la saison, prochain
+  événement), **stock de gélatines LEE** (catalogue complet, recherche par référence ou nom, « En stock
+  uniquement ») et **planning de la saison** (calendrier mois par mois, couleurs par type : spectacle, scolaire,
+  résidence, location, maintenance).
+- **Une seule base de données** : `web/regie-chauny/data.js`, lue par les pages du site **et** compilée dans
+  Multitonic et l'application Régie Chauny. On ajoute une gélatine au stock ou un événement au planning à un seul
+  endroit ; la prochaine version de l'application l'embarque.
+- Sur l'appareil, une gélatine peut être marquée « manquante » ou « en stock » (clic droit ou double-clic) ; le
+  bouton copier donne la liste du stock à recopier dans `data.js`. « Ouvrir le site web » ouvre les pages du site.
+- Existe aussi en **application à part entière** (voir ci-dessous).
+
 ## Application TempTaff autonome
 
 TempTaff s'installe aussi seul, sans Multitonic : `TempTaff-Setup.exe` (Windows) et `TempTaff-Android.apk`
@@ -387,6 +399,15 @@ base Firebase que le site, plus :
 - au premier lancement, le compte, la base Firebase et l'apparence déjà réglés dans Multitonic sont repris.
 
 Code : `src/temptaff_app/` (fenêtre et `main`), qui réutilise la bibliothèque `multitonic_core`.
+
+## Application Régie Chauny autonome
+
+Même principe que TempTaff : `RegieChauny-Setup.exe` (Windows) et `RegieChauny-Android.apk` (téléphone),
+publiés dans chaque Release. Même écran que l'outil et **même base de données que le site** (`data.js`), plus un
+bouton **« Mise à jour »** qui cherche la dernière version sur GitHub, affiche ses **notes de version** (patch
+note), puis l'installe ; une recherche discrète au démarrage (désactivable) et des réglages (mises à jour, thème).
+
+Code : `src/regie_app/` ; le bouton « Mise à jour » est commun aux deux applications (`src/app/UpdateButton`).
 
 ### ⚙️ Paramètres
 Rangés en rubriques (liste à gauche, ou liste déroulante sur téléphone) ; toutes vos données personnelles se
@@ -433,7 +454,8 @@ L'artefact **Multitonic-Windows** contient :
 
 - `Multitonic-Setup.exe` : installeur (choix du dossier, raccourcis Bureau et menu Démarrer) ;
 - `Multitonic-portable.zip` : version portable, sans installation ;
-- `TempTaff-Setup.exe` et `TempTaff-portable.zip` : l'application TempTaff seule.
+- `TempTaff-Setup.exe` et `TempTaff-portable.zip` : l'application TempTaff seule ;
+- `RegieChauny-Setup.exe` et `RegieChauny-portable.zip` : l'application Régie Chauny seule.
 
 FFmpeg est inclus dans les deux.
 
@@ -449,7 +471,7 @@ Android 9 minimum), ajouté à chaque Release à côté de l'installeur Windows.
    *Plus de détails → Installer quand même*.
 
 Sur téléphone, les outils qui n'ont pas besoin de programmes externes sont disponibles : **TempTaff**
-(interface pensée pour le téléphone, synchronisée avec le site), **Éditeur photo**, **Plan de feu et régie**,
+(interface pensée pour le téléphone, synchronisée avec le site), **Régie Chauny**, **Éditeur photo**, **Plan de feu et régie**,
 **Word vers PDF**, **Fill et Key** et **Redimensionneur** (ces cinq gardent l'interface ordinateur, plus
 confortable en mode paysage). Les outils qui utilisent FFmpeg, yt-dlp ou ONNX Runtime (dépôt, convertisseurs,
 montage, studios, téléchargeur, détourage) affichent « Disponible sur ordinateur uniquement ».
@@ -529,8 +551,10 @@ src/
     ├── imaging/             base commune des outils d'images par lots, lecture/écriture (dont TGA)
     ├── fillkey/             Fill et Key pour la régie vidéo
     ├── resizer/             redimensionneur d'images (Lanczos 3)
-    └── temptaff/            suivi d'heures 35h : calculs, client REST Firestore, comptes, statistiques
+    ├── temptaff/            suivi d'heures 35h : calculs, client REST Firestore, comptes, statistiques
+    └── regie/               Régie Chauny : base data.js, stock de gélatines, calendrier de saison
 web/temptaff/                site web TempTaff (un seul fichier HTML, Firebase), embarqué dans l'application
+web/regie-chauny/            site Régie Chauny + data.js, la base partagée (gélatines, stock, planning)
 resources/                   logo SVG, icônes, icône Windows
 packaging/windows/           script de l'installeur (Inno Setup)
 tests/                       tests unitaires (Qt Test)

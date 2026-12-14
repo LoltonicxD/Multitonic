@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planning Saison - Chauny</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <nav>
+        <div class="logo"><img src="chauny.png" alt="Logo Chauny" width=15% height=15%/> Spectacle Chauny / Régie</div>
+        <ul>
+            <li><a href="index.html">Tableau de bord</a></li>
+            <li><a href="stock.html">Stock Gélatines</a></li>
+            <li><a href="planning.html" class="active">Planning Saison</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h1 id="season-title">Planning Saison 2025 / 2026</h1>
+            <div class="legend" style="margin-top:0;">
+                <span><div class="dot type-spectacle"></div> Spectacle</span>
+                <span><div class="dot type-scolaire"></div> Scolaire </span>
+                <span><div class="dot type-residence"></div> Résidence</span>
+                <span><div class="dot type-location"></div> Loc</span>
+                <span><div class="dot type-maintenance"></div> Maint.</span>
+            </div>
+        </div>
+
+        <div id="season-container"></div>
+
+    </div>
+
+    <script src="data.js"></script>
+    <script>
+        // ==========================================
+        // 1 & 2. SAISON ET ÉVÉNEMENTS : dans data.js
+        // (base partagée avec l'application Régie Chauny)
+        // ==========================================
+        const seasonStartYear = REGIE_DATA.saison.anneeDebut; // La saison commence en Septembre
+        const events = REGIE_DATA.evenements;
+
+        // ==========================================
+        // 3. MOTEUR GÉNÉRATEUR DE SAISON
+        // ==========================================
+        const container = document.getElementById('season-container');
+        const monthNames = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+        const dayNames = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+        const today = new Date(); // Pour surligner la date d'aujourd'hui
+
+        function generateSeason() {
+            container.innerHTML = '';
+
+            // On boucle 12 fois (de 0 à 11) pour faire les 12 mois
+            // 0 = Septembre, 1 = Octobre...
+            for (let i = 0; i < 12; i++) {
+                
+                // Calcul du mois et de l'année réelle
+                // Septembre est l'index 8 dans le JS (0=Janvier)
+                let monthIndex = (8 + i) % 12; 
+                let year = seasonStartYear + Math.floor((8 + i) / 12);
+
+                // Création du bloc HTML pour ce mois
+                const monthDiv = document.createElement('div');
+                monthDiv.className = 'month-container';
+
+                // Titre du mois
+                let htmlContent = `<h2 class="month-title">${monthNames[monthIndex]} ${year}</h2>`;
+                
+                // Début de la grille
+                htmlContent += `<div class="calendar-grid">`;
+
+                // En-têtes (Lun, Mar...)
+                dayNames.forEach(day => {
+                    htmlContent += `<div class="day-name">${day}</div>`;
+                });
+
+                // Calculs calendaires
+                const firstDay = new Date(year, monthIndex, 1).getDay();
+                const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+                const adjustedFirstDay = firstDay === 0 ? 6 : firstDay - 1; // Lundi = 0
+
+                // Cases vides avant le 1er du mois
+                for (let j = 0; j < adjustedFirstDay; j++) {
+                    htmlContent += `<div class="calendar-day empty"></div>`;
+                }
+
+                // Jours du mois
+                for (let day = 1; day <= daysInMonth; day++) {
+                    const dateString = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    
+                    // Est-ce aujourd'hui ?
+                    const isToday = (day === today.getDate() && monthIndex === today.getMonth() && year === today.getFullYear()) ? 'today' : '';
+
+                    // Chercher les événements
+                    const dayEvents = events.filter(e => e.date === dateString);
+                    let eventHTML = '';
+                    dayEvents.forEach(evt => {
+                        eventHTML += `<div class="event-chip type-${evt.type}">${evt.title}</div>`;
+                    });
+
+                    htmlContent += `
+                        <div class="calendar-day ${isToday}">
+                            <span class="day-number">${day}</span>
+                            ${eventHTML}
+                        </div>
+                    `;
+                }
+
+                htmlContent += `</div>`; // Fin grille
+                monthDiv.innerHTML = htmlContent;
+                container.appendChild(monthDiv);
+            }
+        }
+
+        // Lancer la génération
+        document.getElementById('season-title').textContent = `Planning Saison ${seasonStartYear} / ${seasonStartYear + 1}`;
+        generateSeason();
+    </script>
+
+</body>
+</html>

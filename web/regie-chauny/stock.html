@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock Gélatines - Chauny</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <nav>
+        <div class="logo"><img src="chauny.png" alt="Logo Chauny" width=15% height=15%/> Spectacle Chauny / Régie</div>
+        <ul>
+            <li><a href="index.html">Tableau de bord</a></li>
+            <li><a href="stock.html" class="active">Stock Gélatines</a></li>
+            <li><a href="planning.html">Planning Saison</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <h1>Catalogue & Disponibilités</h1>
+        
+        <div class="filters">
+            <input type="text" id="searchBox" onkeyup="renderGelatines()" placeholder="🔍 Rechercher (ex: 204, Blue)...">
+            <button class="filter-btn" id="btn-all" onclick="setFilter('all')">Tout voir</button>
+            <button class="filter-btn" id="btn-stock" onclick="setFilter('stock')">En Stock Uniquement</button>
+        </div>
+
+        <div id="count-display" style="margin-bottom: 10px; color: #7f8c8d; font-weight: bold;"></div>
+        
+        <div class="gel-grid" id="gel-list"></div>
+    </div>
+
+    <script src="data.js"></script>
+    <script>
+        // --- 1 & 2. STOCK ET BASE LEE : dans data.js (base partagée avec l'application) ---
+        const monStockReel = REGIE_DATA.stock;
+        const database = REGIE_DATA.gelatines;
+
+        // --- 3. FONCTIONS ---
+        let currentFilter = 'all';
+
+        function renderGelatines() {
+            const container = document.getElementById('gel-list');
+            const searchInput = document.getElementById('searchBox').value.toLowerCase();
+            const countDisplay = document.getElementById('count-display');
+            
+            container.innerHTML = '';
+            let count = 0;
+
+            database.forEach(gel => {
+                // Stock Check (On accepte "7" et "007")
+                let enStock = false;
+                const num = parseInt(gel.ref, 10);
+                if (monStockReel.some(s => s === gel.ref || parseInt(s, 10) === num)) enStock = true;
+
+                // Filtres
+                if (currentFilter === 'stock' && !enStock) return;
+                
+                const matchRef = gel.ref.includes(searchInput);
+                const matchName = gel.nom.toLowerCase().includes(searchInput);
+                if (searchInput !== "" && !matchRef && !matchName) return;
+
+                // Affichage
+                count++;
+                const stockText = enStock ? "EN STOCK" : "MANQUANT";
+                const stockClass = enStock ? "in-stock" : "out-of-stock";
+                const borderClass = enStock ? "has-stock" : "";
+                const opacityStyle = enStock ? "opacity:1;" : "opacity:0.6; filter:grayscale(0.8);";
+
+                const cardHTML = `
+                    <div class="gel-card ${borderClass}" style="${opacityStyle}">
+                        <div class="color-swatch" style="background-color: ${gel.hex};"></div>
+                        <div class="gel-ref">${gel.ref}</div>
+                        <div class="gel-name">${gel.nom}</div>
+                        <div class="stock-status ${stockClass}">${stockText}</div>
+                    </div>
+                `;
+                container.innerHTML += cardHTML;
+            });
+
+            countDisplay.innerText = `${count} gélatine(s) trouvée(s)`;
+        }
+
+        function setFilter(mode) {
+            currentFilter = mode;
+            document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+            if(mode === 'all') document.getElementById('btn-all').classList.add('active');
+            if(mode === 'stock') document.getElementById('btn-stock').classList.add('active');
+            renderGelatines();
+        }
+
+        // Démarrage
+        renderGelatines();
+    </script>
+
+</body>
+</html>

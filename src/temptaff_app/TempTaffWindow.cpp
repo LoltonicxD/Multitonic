@@ -1,5 +1,6 @@
 #include "temptaff_app/TempTaffWindow.h"
 
+#include "app/UpdateButton.h"
 #include "core/AppEvents.h"
 #include "core/Platform.h"
 #include "core/Theme.h"
@@ -28,27 +29,6 @@
 #include <QVBoxLayout>
 
 namespace mt {
-
-namespace {
-
-const QColor kAccent(0x63, 0x66, 0xF1);
-
-// Le style « Pill » (texte gras, marges intérieures) n'est pas compté tant que l'étiquette
-// n'a jamais été affichée : on réserve la largeur nécessaire pour ne pas couper le texte.
-void fitPill(QLabel *pill)
-{
-    QFont f = pill->font();
-    f.setBold(true);
-    pill->setMinimumWidth(QFontMetrics(f).horizontalAdvance(pill->text()) + 32);
-    pill->updateGeometry();
-}
-
-QString formatSize(qint64 bytes)
-{
-    return QStringLiteral("%1 Mo").arg(double(bytes) / (1024.0 * 1024.0), 0, 'f', 1);
-}
-
-} // namespace
 
 // ---------------------------------------------------------------------------
 // Fenêtre principale
@@ -85,13 +65,11 @@ TempTaffWindow::TempTaffWindow(QWidget *parent)
     auto *version = ui::label(QStringLiteral("v%1").arg(Updater::currentVersion()), "Muted");
     row->addWidget(version);
     row->addStretch(1);
-    m_updateStatus = new QLabel;
-    m_updateStatus->setVisible(false);
+    // Bouton « Mise à jour » (commun aux applications autonomes) et son état.
+    m_update = new UpdateButton(QStringLiteral("TempTaff"), this);
     if (!mobile)
-        row->addWidget(m_updateStatus);
-    m_updateBtn = ui::button(tr("Mise à jour"), QStringLiteral("refresh"));
-    m_updateBtn->setToolTip(tr("Rechercher et installer la dernière version de TempTaff"));
-    row->addWidget(m_updateBtn);
+        row->addWidget(m_update->status());
+    row->addWidget(m_update->button());
     auto *settings = ui::iconButton(QStringLiteral("settings"), tr("Réglages"));
     row->addWidget(settings);
     root->addWidget(bar);
@@ -100,7 +78,7 @@ TempTaffWindow::TempTaffWindow(QWidget *parent)
         // Téléphone : l'état de la mise à jour passe sous la barre (pas la place à côté du bouton).
         auto *statusRow = new QHBoxLayout;
         statusRow->setContentsMargins(10, 6, 10, 0);
-        statusRow->addWidget(m_updateStatus);
+        statusRow->addWidget(m_update->status());
         statusRow->addStretch(1);
         root->addLayout(statusRow);
     }
@@ -109,37 +87,9 @@ TempTaffWindow::TempTaffWindow(QWidget *parent)
     root->addWidget(m_page, 1);
     setCentralWidget(central);
 
-    connect(m_updateBtn, &QPushButton::clicked, this, &TempTaffWindow::onUpdateClicked);
     connect(settings, &QPushButton::clicked, this, &TempTaffWindow::showSettings);
     // La page TempTaff renvoie vers les « Paramètres » de Multitonic : ici, nos réglages.
     connect(AppEvents::instance(), &AppEvents::settingsRequested, this, [this](const QString &) { showSettings(); });
-
-    Updater *up = Updater::instance();
-    connect(up, &Updater::checkStarted, this, [this] { refreshUpdateState(); });
-    connect(up, &Updater::checkFinished, this, [this](bool available, const QString &error, bool silent) {
-        const bool install = m_installAfterCheck && available;
-        m_installAfterCheck = false;
-        refreshUpdateState(silent ? QString() : error, !silent);
-        if (install)
-            onUpdateClicked();
-    });
-    connect(up, &Updater::downloadProgress, this, [this](qint64 received, qint64 total) {
-        m_updateBtn->setText(total > 0 ? tr("Téléchargement… %1 %").arg(int(received * 100 / total))
-                                       : tr("Téléchargement… %1").arg(formatSize(received)));
-    });
-    connect(up, &Updater::downloadFinished, this, [this](bool ok, const QString &error) {
-        if (!ok) {
-            refreshUpdateState(error);
-            return;
-        }
-        refreshUpdateState();
-        if (Updater::instance()->canInstallAutomatically())
-        {
-            ui::setPillState(m_updateStatus, "ok", tr("Installation de la mise à jour…"));
-            fitPill(m_updateStatus);
-        }
-    });
-    refreshUpdateState();
 
     QSettings st;
     if (!restoreGeometry(st.value(QStringLiteral("window/geometry")).toByteArray()))
@@ -163,83 +113,14 @@ void TempTaffWindow::showSettings()
     dialog.exec();
 }
 
-void TempTaffWindow::onUpdateClicked()
+QPushButton *TempTaffWindow::updateButton() const
 {
-    Updater *up = Updater::instance();
-    if (up->isDownloading()) {
-        if (QMessageBox::question(this, tr("Mise à jour"), tr("Annuler le téléchargement de la mise à jour ?"))
-            == QMessageBox::Yes)
-            up->cancelDownload();
-        return;
-    }
-    if (up->isChecking())
-        return;
-    if (!up->updateAvailable()) {
-        // Un clic = vérifier, puis proposer l'installation si une version plus récente existe.
-        m_installAfterCheck = true;
-        up->check(false);
-        return;
-    }
-    const Updater::Release r = up->latest();
-    QString text = tr("La version %1 de TempTaff est disponible (vous avez la %2).")
-                       .arg(r.version, Updater::currentVersion());
-    if (up->canInstallAutomatically())
-        text += QLatin1Char('\n')
-              + tr("Elle va être téléchargée (%1) puis installée ; TempTaff redémarrera tout seul.")
-                    .arg(r.installerSize > 0 ? formatSize(r.installerSize) : tr("quelques Mo"));
-    else if (platform::isMobile())
-        text += QLatin1Char('\n') + tr("Le fichier d'installation (APK) va s'ouvrir dans le navigateur ; Android "
-                                       "proposera ensuite de mettre l'application à jour.");
-    else
-        text += QLatin1Char('\n') + tr("La page de téléchargement va s'ouvrir dans le navigateur.");
-    if (QMessageBox::question(this, tr("Mettre à jour TempTaff"), text) != QMessageBox::Yes)
-        return;
-    up->downloadAndInstall();
-    refreshUpdateState();
+    return m_update->button();
 }
 
-void TempTaffWindow::refreshUpdateState(const QString &error, bool justChecked)
+QLabel *TempTaffWindow::updateStatus() const
 {
-    Updater *up = Updater::instance();
-    const auto setPrimary = [this](bool primary) {
-        m_updateBtn->setProperty("primary", primary);
-        m_updateBtn->setIcon(icons::icon(QStringLiteral("refresh"), primary ? QColor(Qt::white) : theme::text));
-        m_updateBtn->style()->unpolish(m_updateBtn);
-        m_updateBtn->style()->polish(m_updateBtn);
-    };
-    const auto showStatus = [this](const char *state, const QString &text) {
-        ui::setPillState(m_updateStatus, state, text);
-        m_updateStatus->setVisible(true);
-        fitPill(m_updateStatus);
-    };
-    m_updateBtn->setEnabled(true);
-    if (up->isDownloading()) {
-        setPrimary(true);
-        m_updateBtn->setText(tr("Téléchargement…"));
-        return;
-    }
-    if (up->isChecking()) {
-        setPrimary(false);
-        m_updateBtn->setEnabled(false);
-        m_updateBtn->setText(tr("Recherche…"));
-        return;
-    }
-    if (up->updateAvailable()) {
-        setPrimary(true);
-        m_updateBtn->setText(tr("Installer la %1").arg(up->latest().version));
-        showStatus("warn", tr("●  Nouvelle version disponible"));
-        return;
-    }
-    setPrimary(false);
-    m_updateBtn->setText(tr("Mise à jour"));
-    if (!error.isEmpty()) {
-        showStatus("error", error);
-        m_updateStatus->setToolTip(error);
-    } else if (justChecked) {
-        showStatus("ok", tr("✓  TempTaff est à jour"));
-    } else {
-        m_updateStatus->setVisible(false);
-    }
+    return m_update->status();
 }
 
 // ---------------------------------------------------------------------------
